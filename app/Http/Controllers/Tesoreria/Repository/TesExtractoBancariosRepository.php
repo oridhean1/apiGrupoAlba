@@ -102,6 +102,12 @@ class TesExtractoBancariosRepository
                 throw new \Exception('Esta línea se registró con asiento propio. Para deshacerla usá "Anular registro".');
             }
 
+            // Una línea conciliada no se vuelve a confirmar (R-00000722 p.2): sólo se consulta o se
+            // deshace (aprobar = false) y recién ahí se concilia de nuevo.
+            if ($aprobar && str_starts_with((string) $extracto->estado_conciliacion, 'CONCILIADO')) {
+                throw new \Exception('La línea ya está conciliada. Para cambiarla, primero deshacé la conciliación.');
+            }
+
             if ($idMovimientoInterno) {
                 $matcheo->id_movimiento_interno = $idMovimientoInterno; // el usuario eligió un candidato distinto al sugerido
                 $matcheo->id_pago_parcial = null;
