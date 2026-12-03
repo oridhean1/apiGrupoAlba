@@ -7,6 +7,7 @@ use App\Models\Tesoreria\TesEntidadesBancariasEntity;
 use App\Models\Tesoreria\TesExtractosBancariosEntity;
 use Carbon\Carbon;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\DB;
 
 class TesExtractoBancariosRepository
 {
@@ -30,7 +31,8 @@ class TesExtractoBancariosRepository
             ->when($idEntidadBancaria, fn ($q) => $this->filtrarPorBanco($q, $idEntidadBancaria))
             ->when($estado, fn ($q) => $q->where('estado_conciliacion', $estado))
             ->orderByDesc('fecha')
-            ->get();
+            ->get()
+            ->each(fn ($e) => $this->adjuntarAsientos($e));
     }
 
     /**
@@ -62,7 +64,8 @@ class TesExtractoBancariosRepository
         return $this->queryConDetalle()
             ->whereIn('id_extracto', $ids)
             ->orderByDesc('fecha')
-            ->get();
+            ->get()
+            ->each(fn ($e) => $this->adjuntarAsientos($e));
     }
 
     private function queryConDetalle()
@@ -149,5 +152,61 @@ class TesExtractoBancariosRepository
 
             return $extracto;
         });
+    }
+
+    /**
+     * Asientos que respaldan una línea conciliada, con sus cuentas (R-00000722 p.4): el visor los
+     * muestra debajo de la línea. Según qué se concilió:
+     *  - registro con asiento: REGISTRO_BANCARIO con numero_referencia = id_extracto;
+     *  - pago: los de tb_cont_asientos_pago_historial del pago (PAGO / DEBITO_INSTRUMENTO);
+     *  - cobranza: COBRANZA de la orden o DEPOSITO_VALORES del medio.
+     * Sólo asientos vigentes de la razón de la línea. Lo que no se encuentra queda vacío y el visor
+     * lo dice ("sin asiento vinculado"): es informativo, no valida nada.
+     */
+    private function adjuntarAsientos(TesExtractosBancariosEntity $extracto): void
+    {
+        $ids = collect();
+
+        if (str_starts_with((string) $extracto->estado_conciliacion, 'CONCILIADO')) {
+            $matcheo = $extracto->matcheos->first();
+            $mov = $matcheo?->movimiento;
+
+            if ($matcheo?->tipo_origen_interno === TesRegistroExtractoRepository::ORIGEN) {
+                $ids = DB::table('tb_cont_asientos_contables')
+                    ->where('asiento_modelo', TesRegistroExtractoRepository::MODELO_ASIENTO)
+                    ->where('numero_referencia', $extracto->id_extracto)
+                    ->pluck('id_asiento_contable');
+            } elseif ($mov?->id_pago) {
+                $ids = DB::table('tb_cont_asientos_pago_historial')
+                    ->where('id_pago', $mov->id_pago)
+                    ->where('es_contraasiento', 0)
+                    ->pluck('id_asiento_contable');
+            } elseif ($mov?->id_orden_medio) {
+                $ids = DB::table('tb_cont_asientos_contables')
+                    ->where(fn ($q) => $q
+                        ->where(fn ($q) => $q->where('asiento_modelo', 'DEPOSITO_VALORES')->where('numero_referencia', $mov->id_orden_medio))
+                        ->orWhere(fn ($q) => $q->where('asiento_modelo', 'COBRANZA')->where('numero_referencia', $mov->medio?->id_orden_cobranza)))
+                    ->pluck('id_asiento_contable');
+            }
+        }
+
+        $asientos = $ids->isEmpty() ? collect() : DB::table('tb_cont_asientos_contables')
+            ->whereIn('id_asiento_contable', $ids->unique())
+            ->where('vigente', 'ACTIVO')
+            ->where('id_razon', $extracto->id_razon)
+            ->orderBy('numero')
+            ->get(['id_asiento_contable', 'numero', 'fecha_asiento', 'asiento_modelo', 'asiento_leyenda']);
+
+        $lineas = $asientos->isEmpty() ? collect() : DB::table('tb_cont_asientos_contables_detalle as d')
+            ->join('tb_cont_planes_cuentas_detalle as pc', 'pc.id_detalle_plan', '=', 'd.id_detalle_plan')
+            ->whereIn('d.id_asiento_contable', $asientos->pluck('id_asiento_contable'))
+            ->orderByDesc('d.monto_debe')
+            ->get(['d.id_asiento_contable', 'pc.codigo_cuenta', 'pc.cuenta', 'd.monto_debe', 'd.monto_haber'])
+            ->groupBy('id_asiento_contable');
+
+        $extracto->setAttribute('asientos', $asientos->map(function ($a) use ($lineas) {
+            $a->lineas = ($lineas[$a->id_asiento_contable] ?? collect())->values();
+            return $a;
+        })->values());
     }
 }
