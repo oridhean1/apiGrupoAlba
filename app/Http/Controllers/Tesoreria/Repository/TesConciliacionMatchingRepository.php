@@ -343,6 +343,13 @@ class TesConciliacionMatchingRepository
                 ? 'La línea es un débito y el movimiento elegido es un ingreso (p. ej. una devolución).'
                 : 'La línea es un crédito y el movimiento elegido es un egreso.');
         }
+        // Una línea se concilia contra un movimiento del mismo importe (R-00000722): en prod una
+        // comisión de $121 quedó conciliada contra un pago de $50.000.
+        if (!$this->montosIguales($extracto->importe, $mov->monto)) {
+            throw new \Exception('El importe de la línea ($' . number_format(abs((float) $extracto->importe), 2, ',', '.')
+                . ') no coincide con el del movimiento elegido ($' . number_format(abs((float) $mov->monto), 2, ',', '.')
+                . '). Si la línea no nació en Tesorería (comisión, impuesto…), usá "Registrar con asiento".');
+        }
         $yaUsado = TesConciliacionMatcheoEntity::where('estado', 1)
             ->where('id_movimiento_interno', $idMovimiento)
             ->when($idExtractoActual, fn($q) => $q->where('id_extracto_bancario', '!=', $idExtractoActual))
