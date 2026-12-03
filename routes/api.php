@@ -1546,6 +1546,7 @@ Route::group([
     // Libro Mayor
     Route::get('getLibroMayor', [App\Http\Controllers\Contabilidad\Services\LibroMayorController::class, 'getLibroMayor']);
     Route::get('getReporteLibroMayor', [App\Http\Controllers\Contabilidad\Services\LibroMayorController::class, 'getReporteLibroMayor']);
+    Route::get('getExportarLibroMayorExcel', [App\Http\Controllers\Contabilidad\Services\LibroMayorController::class, 'getExportarLibroMayorExcel']); // R-00000722 p.7
     // Balance
     Route::get('getBalanceSaldo', [App\Http\Controllers\Contabilidad\Services\BalanceController::class, 'getBalanceSaldo']);
     Route::get('getExportarBalanceSaldo', [App\Http\Controllers\Contabilidad\Services\BalanceController::class, 'getExportarBalanceSaldo']);

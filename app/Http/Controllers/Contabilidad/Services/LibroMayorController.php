@@ -77,35 +77,10 @@ class LibroMayorController extends Controller
     public function getReporteLibroMayor(Request $request)
     {
         try {
-            // Validar que se especifique al menos un criterio de filtro temporal
-            if (is_null($request->id_periodo_contable) && (is_null($request->desde) || is_null($request->hasta))) {
-                return response()->json([
-                    'message' => 'Debe especificar un período contable o un rango de fechas para generar el libro mayor.'
-                ], 422);
+            $error = $this->prepararFiltrosReporte($request);
+            if ($error) {
+                return $error;
             }
-
-            // Si viene período contable, obtener sus fechas para el cálculo del saldo anterior
-            if (!is_null($request->id_periodo_contable)) {
-                $periodo = $this->periodoContableRepositorio->findById($request->id_periodo_contable);
-
-                if ($periodo) {
-                    // Mantener el período para los movimientos, pero establecer fechas para saldo anterior
-                    if ($periodo->id_tipo_periodo === 1) {
-                        // Período mensual: usar fechas del mes
-                        $request->merge([
-                            'fecha_inicio_periodo' => $periodo->periodo_inicio,
-                            'fecha_fin_periodo' => $periodo->periodo_fin
-                        ]);
-                    } elseif ($periodo->id_tipo_periodo === 2) {
-                        // Período anual: usar fechas del año
-                        $request->merge([
-                            'fecha_inicio_periodo' => $periodo->anio_periodo . '-01-01',
-                            'fecha_fin_periodo' => $periodo->anio_periodo . '-12-31'
-                        ]);
-                    }
-                }
-            }
-
 
             // Generar reporte (puedes pasar info de empresa si la tienes)
             $reporte = $this->libroMayorRepository->findByReporteLibroMayor($request);
@@ -141,6 +116,60 @@ class LibroMayorController extends Controller
         } catch (\Exception $e) {
             return response()->json([
                 'message' => 'Error al generar el reporte libro mayor: ' . $e->getMessage()
+            ], 500);
+        }
+    }
+
+    /** Valida los filtros y completa las fechas del período (lo comparten el PDF y el Excel). */
+    private function prepararFiltrosReporte(Request $request)
+    {
+        // Validar que se especifique al menos un criterio de filtro temporal
+        if (is_null($request->id_periodo_contable) && (is_null($request->desde) || is_null($request->hasta))) {
+            return response()->json([
+                'message' => 'Debe especificar un período contable o un rango de fechas para generar el libro mayor.'
+            ], 422);
+        }
+
+        // Si viene período contable, obtener sus fechas para el cálculo del saldo anterior
+        if (!is_null($request->id_periodo_contable)) {
+            $periodo = $this->periodoContableRepositorio->findById($request->id_periodo_contable);
+
+            if ($periodo) {
+                // Mantener el período para los movimientos, pero establecer fechas para saldo anterior
+                if ($periodo->id_tipo_periodo === 1) {
+                    // Período mensual: usar fechas del mes
+                    $request->merge([
+                        'fecha_inicio_periodo' => $periodo->periodo_inicio,
+                        'fecha_fin_periodo' => $periodo->periodo_fin
+                    ]);
+                } elseif ($periodo->id_tipo_periodo === 2) {
+                    // Período anual: usar fechas del año
+                    $request->merge([
+                        'fecha_inicio_periodo' => $periodo->anio_periodo . '-01-01',
+                        'fecha_fin_periodo' => $periodo->anio_periodo . '-12-31'
+                    ]);
+                }
+            }
+        }
+
+        return null;
+    }
+
+    /** Libro Mayor en Excel, mismo contenido que el PDF (R-00000722 p.7). */
+    public function getExportarLibroMayorExcel(Request $request)
+    {
+        try {
+            $error = $this->prepararFiltrosReporte($request);
+            if ($error) {
+                return $error;
+            }
+
+            $reporte = $this->libroMayorRepository->findByReporteLibroMayor($request);
+
+            return \Maatwebsite\Excel\Facades\Excel::download(new \App\Exports\LibroMayorExport($reporte), 'libro-mayor.xlsx');
+        } catch (\Exception $e) {
+            return response()->json([
+                'message' => 'Error al exportar el libro mayor: ' . $e->getMessage()
             ], 500);
         }
     }
