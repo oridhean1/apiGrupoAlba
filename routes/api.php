@@ -1547,10 +1547,12 @@ Route::group([
     Route::delete('eliminar-asiento-detalle-item', [App\Http\Controllers\Contabilidad\Services\AsientoContableController::class, 'getEliminarDetalleId']);
     // libro Diario
     Route::get('cs-resumen-libro-diario', [App\Http\Controllers\Contabilidad\Services\LibroDiarioController::class, 'getListarResumenDiario']);
-    Route::get('getReporteLibroDiario', [App\Http\Controllers\Contabilidad\Services\LibroDiarioController::class, 'getReporteLibroDiario']);
+    Route::get('getReporteLibroDiario', [App\Http\Controllers\Contabilidad\Services\LibroDiarioController::class, 'getReportePDFLibroDiario']);
+    Route::get('getReporteExcelLibroDiario', [App\Http\Controllers\Contabilidad\Services\LibroDiarioController::class, 'getExportLibroDiarioExcel']); // R-00000722 p.6
     // Libro Mayor
     Route::get('getLibroMayor', [App\Http\Controllers\Contabilidad\Services\LibroMayorController::class, 'getLibroMayor']);
     Route::get('getReporteLibroMayor', [App\Http\Controllers\Contabilidad\Services\LibroMayorController::class, 'getReporteLibroMayor']);
+    Route::get('getExportarLibroMayorExcel', [App\Http\Controllers\Contabilidad\Services\LibroMayorController::class, 'getExportarLibroMayorExcel']); // R-00000722 p.7
     // Balance
     Route::get('getBalanceSaldo', [App\Http\Controllers\Contabilidad\Services\BalanceController::class, 'getBalanceSaldo']);
     Route::get('getExportarBalanceSaldo', [App\Http\Controllers\Contabilidad\Services\BalanceController::class, 'getExportarBalanceSaldo']);

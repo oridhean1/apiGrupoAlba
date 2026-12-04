@@ -217,17 +217,21 @@ class TesPagosController extends Controller
 
                 // Fecha real en que salió cada pago, una por comprobante. Sin ella, hoy.
                 $fechasPago = (array) ($params->archivos_fechas_pago ?? []);
-                // Un comprobante puede respaldar varias fechas (R-00000661): su "Pagado el" vale
-                // para todas ellas.
+                // Un comprobante puede respaldar varias fechas (R-00000661), y cada cuota puede
+                // haber salido en un día distinto: "Pagado el" va por cuota (T-00001438). Si no
+                // viene la de la cuota, vale la única del comprobante.
+                $fechasPagoPorCuota = (array) ($params->archivos_fechas_pago_por_cuota ?? []);
                 foreach ($fechasArchivos as $i => $idsFecha) {
                     $fechaPago = trim((string) ($fechasPago[$i] ?? ''));
-                    if ($fechaPago !== '' && !preg_match('/^\d{4}-\d{2}-\d{2}$/', $fechaPago)) {
-                        DB::rollBack();
-                        return response()->json(['message' => 'La fecha del pago no es válida.'], 422);
-                    }
+                    $porCuota = (array) ($fechasPagoPorCuota[$i] ?? []);
                     foreach (empty($idsFecha) ? ['sin'] : $idsFecha as $clave) {
-                        if ($fechaPago !== '' && !isset($fechaRealPorFecha[$clave])) {
-                            $fechaRealPorFecha[$clave] = $fechaPago;
+                        $fecha = trim((string) ($porCuota[$clave] ?? '')) ?: $fechaPago;
+                        if ($fecha !== '' && !preg_match('/^\d{4}-\d{2}-\d{2}$/', $fecha)) {
+                            DB::rollBack();
+                            return response()->json(['message' => 'La fecha del pago no es válida.'], 422);
+                        }
+                        if ($fecha !== '' && !isset($fechaRealPorFecha[$clave])) {
+                            $fechaRealPorFecha[$clave] = $fecha;
                         }
                     }
                 }

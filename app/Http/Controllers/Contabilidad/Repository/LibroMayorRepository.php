@@ -22,7 +22,9 @@ class LibroMayorRepository
             ->join('tb_cont_asientos_contables as ac', 'tb_cont_asientos_contables_detalle.id_asiento_contable', '=', 'ac.id_asiento_contable')
             ->join('tb_cont_detalle_plan_cuentas as pc', 'tb_cont_asientos_contables_detalle.id_detalle_plan', '=', 'pc.id_detalle_plan')
             // aceptar distintos valores históricos para "activo"
-            ->whereIn('ac.vigente', ['ACTIVO', 'S', '1']);
+            ->whereIn('ac.vigente', ['ACTIVO', 'S', '1'])
+            // Cada razón social tiene su Mayor (R-00000722)
+            ->where('ac.id_razon', $params->id_razon);
 
         // Filtro por período contable
         if (!is_null($params->id_periodo_contable)) {
@@ -55,7 +57,7 @@ class LibroMayorRepository
         return $query->get();
     }
 
-    private function findByMovimientosCuenta($idDetallePlan, $fechaDesde, $fechaHasta, $idPeriodoContable = null)
+    private function findByMovimientosCuenta($idDetallePlan, $idRazon, $fechaDesde, $fechaHasta, $idPeriodoContable = null)
     {
         // Normalizar fechas/periodo (tratar '' como null)
         if ($fechaDesde === '')
@@ -71,6 +73,7 @@ class LibroMayorRepository
             ->where('tb_cont_asientos_contables_detalle.id_detalle_plan', $idDetallePlan)
             // aceptar distintos valores históricos para "vigente" en asientos
             ->whereIn('ac.vigente', ['ACTIVO', 'S', '1', 'CONTRAASIENTO'])
+            ->where('ac.id_razon', $idRazon)
         ;
 
         // Si vienen las fechas, aplicamos el filtro de rango
@@ -108,11 +111,12 @@ class LibroMayorRepository
         return $detalles;
     }
 
-    public function findBySaldoAnterior($idDetallePlan, $fechaDesde, $idPeriodoContable = null)
+    public function findBySaldoAnterior($idDetallePlan, $idRazon, $fechaDesde, $idPeriodoContable = null)
     {
         $query = DetalleAsientosContablesEntity::join('tb_cont_asientos_contables as ac', 'tb_cont_asientos_contables_detalle.id_asiento_contable', '=', 'ac.id_asiento_contable')
             ->where('tb_cont_asientos_contables_detalle.id_detalle_plan', $idDetallePlan)
-            ->whereIn('ac.vigente', ['ACTIVO', 'S', '1']);
+            ->whereIn('ac.vigente', ['ACTIVO', 'S', '1'])
+            ->where('ac.id_razon', $idRazon);
 
         // Si tenemos período contable, usar la fecha de inicio del período
         if (!is_null($idPeriodoContable)) {
@@ -181,6 +185,11 @@ class LibroMayorRepository
         $fechaHasta = isset($params->hasta) ? trim($params->hasta) : null;
         $idPeriodo = isset($params->id_periodo_contable) ? trim($params->id_periodo_contable) : null;
         $saldoAnteriorFlag = isset($params->saldo_anterior) ? trim($params->saldo_anterior) : null;
+        // Sin razón social no hay Mayor: mezclaría las cuentas de todas las razones (R-00000722).
+        $idRazon = $params->id_razon ?? null;
+        if (empty($idRazon)) {
+            throw new \Exception('Elegí la razón social para generar el libro mayor.');
+        }
 
         if ($codigoDesde === '')
             $codigoDesde = null;
@@ -220,6 +229,7 @@ class LibroMayorRepository
             // Obtener movimientos de la cuenta (colección de modelos)
             $movimientosCollection = $this->findByMovimientosCuenta(
                 $cuenta->id_detalle_plan,
+                $idRazon,
                 $fechaDesde,
                 $fechaHasta,
                 $idPeriodo
@@ -263,6 +273,7 @@ class LibroMayorRepository
                     // Si tenemos período pero no fecha, calcular saldo anterior con período
                     $saldoAnterior = $this->findBySaldoAnterior(
                         $cuenta->id_detalle_plan,
+                        $idRazon,
                         null,
                         $idPeriodo
                     );
@@ -270,6 +281,7 @@ class LibroMayorRepository
                     // Si tenemos fecha o ambos, usar la fecha
                     $saldoAnterior = $this->findBySaldoAnterior(
                         $cuenta->id_detalle_plan,
+                        $idRazon,
                         $fechaParaSaldo,
                         $idPeriodo
                     );
