@@ -154,7 +154,8 @@ class TesConciliacionMatchingRepository
         $query = TesMovientosCuentaBancariaEntity::with(['pago.opa.proveedor', 'pago.opa.prestador', 'pago.pagosParciales', 'operacion', 'medio.orden.cliente'])
             ->where('id_cuenta_bancaria', $extracto->id_cuenta_bancaria)
             ->whereBetween('fecha_movimiento', [$desde, $hasta . ' 23:59:59'])
-            ->whereNotIn('id_movimiento', $idsYaConfirmados);
+            ->whereNotIn('id_movimiento', $idsYaConfirmados)
+            ->where('conciliado_sin_extracto', 0); // conciliado a mano sin extracto (p.8): no es candidato
 
         // Sentido: un débito del extracto sólo se cruza con un EGRESO y un crédito con un INGRESO.
         // Así la devolución de un pago anulado o de un eCheq rechazado no se sugiere contra un débito.
@@ -261,7 +262,7 @@ class TesConciliacionMatchingRepository
             ->where('id_cuenta_bancaria', $abono->id_cuenta_bancaria)
             ->where('tipo_movimiento', 'EGRESO')
             ->whereRaw('ABS(monto - ?) < 0.01', [(float) $abono->monto_pago])
-            ->whereDoesntHave('matcheos', fn($q) => $q->where('estado', 1))
+            ->sinConciliar()
             ->orderByDesc('id_movimiento')
             ->first();
         if (!$mov) {
@@ -350,6 +351,9 @@ class TesConciliacionMatchingRepository
                 . ') no coincide con el del movimiento elegido ($' . number_format(abs((float) $mov->monto), 2, ',', '.')
                 . '). Si la línea no nació en Tesorería (comisión, impuesto…), usá "Registrar con asiento".');
         }
+        if ($mov->conciliado_sin_extracto) {
+            throw new \Exception("El movimiento {$idMovimiento} ya está conciliado sin extracto. Si corresponde a esta línea, deshacé esa conciliación en Movimientos de las cuentas.");
+        }
         $yaUsado = TesConciliacionMatcheoEntity::where('estado', 1)
             ->where('id_movimiento_interno', $idMovimiento)
             ->when($idExtractoActual, fn($q) => $q->where('id_extracto_bancario', '!=', $idExtractoActual))
@@ -370,7 +374,7 @@ class TesConciliacionMatchingRepository
         }
         return TesMovientosCuentaBancariaEntity::whereIn('id_orden_medio', $idsMedio)
             ->where('tipo_movimiento', 'INGRESO')
-            ->whereHas('matcheos', fn($q) => $q->where('estado', 1))
+            ->conciliado() // con extracto o sin extracto (p.8)
             ->exists();
     }
 
@@ -387,7 +391,7 @@ class TesConciliacionMatchingRepository
             ->whereIn('id_pago', $idsPago)
             ->where('tipo_movimiento', 'EGRESO')
             ->when($idCuenta, fn($q) => $q->where('id_cuenta_bancaria', $idCuenta))
-            ->whereHas('matcheos', fn($q) => $q->where('estado', 1))
+            ->conciliado() // con extracto o sin extracto (p.8)
             ->orderBy('fecha_movimiento')
             ->first();
         if (is_null($mov)) {
@@ -396,6 +400,10 @@ class TesConciliacionMatchingRepository
         $importe = '$' . number_format((float) $mov->monto, 2, ',', '.');
         $fecha   = $mov->fecha_movimiento ? date('d/m/Y', strtotime($mov->fecha_movimiento)) : 's/f';
         $cuenta  = $mov->cuenta->nombre_cuenta ?? "cuenta {$mov->id_cuenta_bancaria}";
+        if ($mov->conciliado_sin_extracto) {
+            return "No se puede anular: el pago de {$importe} del {$fecha} desde {$cuenta} está conciliado sin extracto. "
+                . 'Para anularlo, primero deshacé esa conciliación en Tesorería › Conciliación › Movimientos de las cuentas.';
+        }
         return "No se puede anular: el pago de {$importe} del {$fecha} desde {$cuenta} ya está conciliado "
             . 'con el extracto bancario. Para anularlo, primero desconciliá esa línea en el Visor de Conciliación '
             . '(Tesorería › Conciliación).';
@@ -406,7 +414,7 @@ class TesConciliacionMatchingRepository
         return TesMovientosCuentaBancariaEntity::where('id_pago', $idPago)
             ->where('tipo_movimiento', 'EGRESO')
             ->when($idCuenta, fn($q) => $q->where('id_cuenta_bancaria', $idCuenta))
-            ->whereHas('matcheos', fn($q) => $q->where('estado', 1))
+            ->conciliado() // con extracto o sin extracto (p.8)
             ->exists();
     }
 
@@ -418,11 +426,13 @@ class TesConciliacionMatchingRepository
         $score = 0;
         $reglas = [];
 
-        // Importe exacto
-        if ($this->montosIguales($extracto->importe, $movimiento->monto)) {
-            $score += 50;
-            $reglas[] = 'Importe exacto';
+        // Importe exacto: determinante (R-00000722 p.11). Sin importe igual no se sugiere, coherente
+        // con validarParaConfirmar(), que sólo deja confirmar contra el mismo importe.
+        if (!$this->montosIguales($extracto->importe, $movimiento->monto)) {
+            return [0, []];
         }
+        $score += 50;
+        $reglas[] = 'Importe exacto';
 
         // Fecha exacta / ±2 días (excluyentes)
         if ($extracto->fecha && $movimiento->fecha_movimiento) {

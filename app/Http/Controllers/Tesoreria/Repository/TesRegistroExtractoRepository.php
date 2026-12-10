@@ -122,7 +122,7 @@ class TesRegistroExtractoRepository
                     ->where('monto', $importe)
                     ->whereDate('fecha_movimiento', $fecha)
                     ->where('descripcion', 'like', 'TRASPASO desde/hacia %')
-                    ->whereDoesntHave('matcheos', fn($q) => $q->where('estado', 1))
+                    ->sinConciliar()
                     ->first();
                 if ($espejo) {
                     throw new Exception("Este traspaso ya se registró desde la línea de la otra cuenta: en {$cuenta->nombre_cuenta} "

@@ -22,8 +22,36 @@ class TesMovientosCuentaBancariaEntity extends Model
         'id_pago',
         'descripcion',
         'id_operacion',
-        'id_orden_medio'
+        'id_orden_medio',
+        // Conciliado a mano sin línea de extracto (R-00000722 p.8)
+        'conciliado_sin_extracto',
+        'id_usuario_conciliacion',
+        'fecha_conciliacion',
+        'obs_conciliacion',
     ];
+
+    /**
+     * Conciliado = tiene una línea del extracto aprobada (matcheo estado 1) o se concilió a mano sin
+     * extracto (p.8). TODO lo que pregunte "¿está conciliado?" usa estos scopes: si mira sólo los
+     * matcheos, un movimiento conciliado sin extracto se cuela como candidato o se deja anular.
+     */
+    public function scopeConciliado($query)
+    {
+        return $query->where(fn($q) => $q
+            ->where($this->getTable() . '.conciliado_sin_extracto', 1)
+            ->orWhereHas('matcheos', fn($m) => $m->where('estado', 1)));
+    }
+
+    public function scopeSinConciliar($query)
+    {
+        return $query->where($this->getTable() . '.conciliado_sin_extracto', 0)
+            ->whereDoesntHave('matcheos', fn($m) => $m->where('estado', 1));
+    }
+
+    public function usuarioConciliacion()
+    {
+        return $this->belongsTo(\App\Models\User::class, 'id_usuario_conciliacion', 'cod_usuario');
+    }
 
     public function cuenta()
     {
