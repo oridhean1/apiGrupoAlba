@@ -28,5 +28,11 @@ Laravel 9 (PHP ^8.0; en el servidor corre PHP 8.2). MySQL. Frontend en el repo `
 - `.env` local: base `db_alba` en el MySQL de Laragon (`127.0.0.1:3306`, usuario `root`).
 - PHP local: el de Laragon (`C:\laragon\bin\php\php-8.3.30-Win32-vs16-x64\php.exe`); `php` no está en el PATH de Git Bash.
 - Hay una segunda conexión, `mysql_soporte` (variables `DB_SECOND_*`).
+- **No correr `php artisan migrate` a ciegas.** En producción varios cambios de base se aplicaron a mano y
+  no figuran en la tabla `migrations` (al 2026-12-11, 12 migraciones "Pending" cuyas tablas y columnas ya
+  existen). Antes de migrar, verificar qué crea cada pendiente; para una migración nueva, correr solo esa
+  con `--path` o entregar el DDL.
+- Copia local de producción: `mysqldump --single-transaction` por SSH (ver acceso en el hPanel de Hostinger,
+  Avanzado → Acceso SSH) y carga en `db_alba` quitando los `DEFINER`.
 - No hay acceso SSH a Hostinger desde las máquinas de los devs; la clave del deploy está solo en los
   secretos de GitHub.
