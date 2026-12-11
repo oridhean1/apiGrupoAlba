@@ -41,7 +41,14 @@ class CuentaCorrienteExport implements FromArray, ShouldAutoSize, WithStyles
 
     public function array(): array
     {
-        $datos = $this->cc->cuentaCorriente($this->idBeneficiario, $this->tipo, $this->desde, $this->hasta, $this->criterio);
+        // El financiero sale por medio de pago y en la fecha en que la plata salió del banco, igual
+        // que la vista financiera de la pantalla (R-00000727). El OPA sigue en su columna.
+        $datos = $this->cc->cuentaCorriente(
+            $this->idBeneficiario, $this->tipo, $this->desde, $this->hasta, $this->criterio,
+            $this->saldo === self::SALDO_FINANCIERO
+                ? TesCuentaCorrienteRepository::VISTA_FINANCIERA
+                : TesCuentaCorrienteRepository::VISTA_ECONOMICA
+        );
         $campoSaldo = $this->saldo === self::SALDO_FINANCIERO ? 'saldo_financiero' : 'saldo_economico';
         $bajaFlag   = $this->saldo === self::SALDO_FINANCIERO ? 'baja_financiero' : 'baja_economico';
 
@@ -58,7 +65,7 @@ class CuentaCorrienteExport implements FromArray, ShouldAutoSize, WithStyles
         $filas = [
             ['Cuenta corriente', $benef->razon_social ?? '', 'CUIT ' . ($benef->cuit ?? '')],
             ['Saldo', $this->saldo === self::SALDO_FINANCIERO
-                ? 'FINANCIERO — baja cuando la plata sale del banco (eCheq: al acreditarse)'
+                ? 'FINANCIERO — por medio de pago, en la fecha en que la plata sale del banco (eCheq: al acreditarse; sin acreditar, en su fecha pactada)'
                 : 'ECONÓMICO — baja cuando el pago se imputa a la factura'],
             ['Período', ($this->desde ?: 'inicio') . ' a ' . ($this->hasta ?: 'hoy'),
                 'Filtrado por: ' . ($criterios[$datos['resumen']['criterio'] ?? 'recepcion'] ?? '')],
