@@ -1,0 +1,3 @@
+[submodule "oridhean-standards"]
+	path = oridhean-standards
+	url = https://github.com/oridhean1/oridhean-standards.git
