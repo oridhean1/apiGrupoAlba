@@ -299,10 +299,10 @@ class TesExtractosBacariosController extends Controller
         try {
             $lineas = $repoExtracto->conciliarAgrupado(
                 (array) $request->ids_extracto,
-                $request->id_movimiento_interno,
+                $request->ids_movimiento ?: [$request->id_movimiento_interno], // 1 línea ↔ N movimientos
                 $request->observaciones
             );
-            return response()->json(['message' => 'Conciliación agrupada confirmada (' . $lineas->count() . ' líneas).', 'data' => $lineas]);
+            return response()->json(['message' => 'Conciliación agrupada confirmada.', 'data' => $lineas]);
         } catch (\Throwable $th) {
             return response()->json(['message' => $th->getMessage()], 409);
         }
