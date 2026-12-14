@@ -43,6 +43,24 @@ class TesCuentaCorrienteRepository
     const CRITERIO_COMPROBANTE = 'comprobante';
     const CRITERIO_EMISION_OPA = 'emision_opa';
 
+    /*
+     * Cómo se arman los renglones de pago (R-00000727, 2026-12-11):
+     *
+     *   economica  (por defecto) un renglón por pago, nombrado desde la OPA ("OPA-1411 — eCheq …")
+     *                            y ubicado en la fecha en que se imputó. Es la vista de siempre.
+     *   financiera               el mismo renglón, pero nombrado por su MEDIO DE PAGO ("eCheq …",
+     *                            "Transferencia") y ubicado en la fecha en que la plata salió del
+     *                            banco. Lo que todavía no salió (eCheq emitido) va en su fecha
+     *                            pactada, como pendiente. El criterio de fechas solo mueve facturas.
+     */
+    const VISTA_ECONOMICA  = 'economica';
+    const VISTA_FINANCIERA = 'financiera';
+
+    public static function vistaValida(?string $vista): string
+    {
+        return $vista === self::VISTA_FINANCIERA ? self::VISTA_FINANCIERA : self::VISTA_ECONOMICA;
+    }
+
     private static function criterioValido(?string $criterio): string
     {
         return in_array($criterio, [self::CRITERIO_RECEPCION, self::CRITERIO_COMPROBANTE, self::CRITERIO_EMISION_OPA], true)
@@ -323,14 +341,32 @@ class TesCuentaCorrienteRepository
      *
      * Un eCheq rechazado o anulado no aparece (sólo abonos vivos): su imputación se revierte, y los
      * dos saldos vuelven juntos — el criterio del doc ante un rechazo.
+     *
+     * `$vista` elige cómo se nombran y ubican los pagos (ver VISTA_*). Los renglones son los mismos
+     * en las dos vistas: cambia solo el texto, la fecha y, por la fecha, el orden.
      */
     public function movimientosDosSaldos(
         $idBeneficiario,
         string $tipo,
         ?string $desde = null,
         ?string $hasta = null,
-        string $criterio = self::CRITERIO_RECEPCION
+        string $criterio = self::CRITERIO_RECEPCION,
+        string $vista = self::VISTA_ECONOMICA
     ): array {
+        return self::ordenarConSaldos(
+            $this->filasCuenta($idBeneficiario, $tipo, $criterio),
+            self::vistaValida($vista),
+            $desde,
+            $hasta
+        );
+    }
+
+    /**
+     * Los renglones de la cuenta, sin ordenar ni acumular. Cada uno trae su texto y su fecha para
+     * las dos vistas (`fecha`/`comprobante` económicos, `fecha_financiera`/`comprobante_financiero`).
+     */
+    private function filasCuenta($idBeneficiario, string $tipo, string $criterio): array
+    {
         // Se traen TODAS las facturas: el período no se aplica acá sino al final, sobre los
         // movimientos ya ordenados, para poder armar el SALDO ANTERIOR. Filtrar acá hacía que el
         // saldo arrancara de cero en cada período y no mostrara la deuda real.
@@ -340,10 +376,16 @@ class TesCuentaCorrienteRepository
         $filas = [];
 
         foreach ($facturas as $f) {
+            $fecha = substr((string) ($criterio === self::CRITERIO_COMPROBANTE
+                ? $f->fecha_comprobante
+                : ($f->fecha_registra ?? $f->fecha_comprobante)), 0, 10);
+
             $filas[] = [
-                'fecha'            => substr((string) ($criterio === self::CRITERIO_COMPROBANTE
-                    ? $f->fecha_comprobante
-                    : ($f->fecha_registra ?? $f->fecha_comprobante)), 0, 10),
+                'fecha'            => $fecha,
+                // Una factura no se mueve entre vistas: el criterio elegido rige en las dos.
+                'fecha_financiera' => $fecha,
+                'comprobante_financiero' => 'Factura ' . $f->numero,
+                'estado_financiero' => null,
                 'orden'            => 0,
                 'tipo'             => 'FACTURA',
                 'id_orden_pago'    => null,
@@ -416,6 +458,11 @@ class TesCuentaCorrienteRepository
                     'fecha'            => substr((string) ($criterio === self::CRITERIO_EMISION_OPA
                         ? ($op->fecha_emision ?? $op->fecha_genera)
                         : $op->fecha_genera), 0, 10),
+                    // No hay medio de pago: la plata salió cuando se pagó el anticipo. Va en el
+                    // día en que se aplicó, sin importar el criterio (que solo mueve facturas).
+                    'fecha_financiera' => substr((string) $op->fecha_genera, 0, 10),
+                    'comprobante_financiero' => 'Aplicación de anticipo',
+                    'estado_financiero' => 'APLICADO',
                     'orden'            => 1,
                     'tipo'             => 'APLICACION',
                     'id_orden_pago'    => $op->id_orden_pago,
@@ -475,6 +522,10 @@ class TesCuentaCorrienteRepository
                         'fecha'            => substr((string) ($criterio === self::CRITERIO_EMISION_OPA
                             ? ($op->fecha_emision ?? $op->fecha_genera)
                             : ($b->fecha_confirma_pago ?? $b->fecha_registra)), 0, 10),
+                        // Pago viejo sin detalle por abono: no se sabe el medio, solo que salió.
+                        'fecha_financiera' => substr((string) ($b->fecha_confirma_pago ?? $b->fecha_registra), 0, 10),
+                        'comprobante_financiero' => 'Pago',
+                        'estado_financiero' => 'PAGADO',
                         'orden'            => 1,
                         'tipo'             => 'PAGO',
                         'id_orden_pago'    => $op->id_orden_pago,
@@ -512,13 +563,29 @@ class TesCuentaCorrienteRepository
                     }
 
                     $numero = trim((string) ($a->numero_echeq ?: $a->num_cheque));
-                    $detalle = $op->num_orden_pago . ' — ' . ($a->tipo_pago ?: 'Pago')
+                    $medio = ($a->tipo_pago ?: 'Pago')
                         . ($numero !== '' && !$a->numero_provisorio ? ' ' . $numero : '');
+                    $detalle = $op->num_orden_pago . ' — ' . $medio;
+
+                    $fechaPactada = $esInstrumento
+                        ? substr((string) ($a->fecha_probable_pago ?? $a->fecha_emision_echeq ?? ''), 0, 10) ?: null
+                        : null;
+
+                    // Financiero: cuando la plata salió del banco. Si todavía no salió (eCheq
+                    // emitido), en su fecha pactada, como pendiente (R-00000727).
+                    $fechaFinanciera = $salio
+                        ? $a->fecha_confirma_pago
+                        : ($fechaPactada ?? $a->fecha_ejecucion ?? $a->fecha_registra);
 
                     $filas[] = [
                         'fecha'            => substr((string) ($criterio === self::CRITERIO_EMISION_OPA
                             ? ($op->fecha_emision ?? $op->fecha_genera)
                             : ($a->fecha_ejecucion ?? $a->fecha_confirma_pago ?? $a->fecha_registra)), 0, 10),
+                        'fecha_financiera' => substr((string) $fechaFinanciera, 0, 10),
+                        'comprobante_financiero' => $medio,
+                        'estado_financiero' => $esInstrumento
+                            ? ($a->descripcion_estado ?: 'EMITIDO')
+                            : ($salio ? 'PAGADO' : 'PENDIENTE'),
                         'orden'            => 1,
                         'tipo'             => $esInstrumento ? 'INSTRUMENTO' : 'PAGO',
                         'id_orden_pago'    => $op->id_orden_pago,
@@ -530,9 +597,7 @@ class TesCuentaCorrienteRepository
                         'haber'            => self::aPesos($monto),
                         'baja_economico'   => true,
                         'baja_financiero'  => $salio,
-                        'fecha_pactada'    => $esInstrumento
-                            ? substr((string) ($a->fecha_probable_pago ?? $a->fecha_emision_echeq ?? ''), 0, 10) ?: null
-                            : null,
+                        'fecha_pactada'    => $fechaPactada,
                         'fecha_acreditada' => $salio ? substr((string) $a->fecha_confirma_pago, 0, 10) : null,
                         'estado'           => $esInstrumento ? ($a->descripcion_estado ?: 'EMITIDO') : 'PAGADO',
                     ];
@@ -540,8 +605,31 @@ class TesCuentaCorrienteRepository
             }
         }
 
-        // Cronológico; a igual fecha, la factura antes que sus pagos.
-        usort($filas, fn($x, $y) => [$x['fecha'], $x['orden']] <=> [$y['fecha'], $y['orden']]);
+        return $filas;
+    }
+
+    /**
+     * Pone cada renglón con el texto y la fecha de la vista, lo ordena, acumula los dos saldos y
+     * recorta al período.
+     */
+    private static function ordenarConSaldos(array $filas, string $vista, ?string $desde, ?string $hasta): array
+    {
+        foreach ($filas as &$f) {
+            if ($vista === self::VISTA_FINANCIERA) {
+                $f['fecha']       = $f['fecha_financiera'];
+                $f['comprobante'] = $f['comprobante_financiero'];
+                $f['estado']      = $f['estado_financiero'];
+            }
+            unset($f['fecha_financiera'], $f['comprobante_financiero'], $f['estado_financiero']);
+        }
+        unset($f);
+
+        // Cronológico; a igual fecha, la factura antes que sus pagos. usort no es estable antes de
+        // PHP 8: el índice original desempata para que el orden no cambie entre requests.
+        $i = 0;
+        foreach ($filas as &$f) { $f['_i'] = $i++; }
+        unset($f);
+        usort($filas, fn($x, $y) => [$x['fecha'], $x['orden'], $x['_i']] <=> [$y['fecha'], $y['orden'], $y['_i']]);
 
         $economico = 0;
         $financiero = 0;
@@ -559,33 +647,48 @@ class TesCuentaCorrienteRepository
             // pantalla lee el texto en `detalle`.
             $m['saldo'] = $m['saldo_financiero'];
             $m['detalle'] = $m['comprobante'];
-            unset($m['orden']);
+            unset($m['orden'], $m['_i']);
         }
         unset($m);
 
         return self::aplicarPeriodo($filas, $desde, $hasta);
     }
 
-    /** Cuenta corriente completa: resumen, movimientos y anticipos con saldo. */
+    /**
+     * Cuenta corriente completa: resumen, movimientos y anticipos con saldo.
+     *
+     * `$vista` cambia solo los movimientos que se devuelven. El resumen sale siempre de la vista
+     * económica, como antes de R-00000727: las tarjetas no cambian al elegir una u otra.
+     */
     public function cuentaCorriente(
         $idBeneficiario,
         string $tipo,
         ?string $desde = null,
         ?string $hasta = null,
-        ?string $criterio = null
+        ?string $criterio = null,
+        ?string $vista = null
     ): array {
         $criterio = self::criterioValido($criterio);
-        $movimientos = $this->movimientosDosSaldos($idBeneficiario, $tipo, $desde, $hasta, $criterio);
+        $vista = self::vistaValida($vista);
+
+        // Los renglones se arman una sola vez (recorren el FIFO): la vista solo los reordena.
+        $filas = $this->filasCuenta($idBeneficiario, $tipo, $criterio);
+        $economicos = self::ordenarConSaldos($filas, self::VISTA_ECONOMICA, $desde, $hasta);
+        $movimientos = $vista === self::VISTA_FINANCIERA
+            ? self::ordenarConSaldos($filas, self::VISTA_FINANCIERA, $desde, $hasta)
+            : $economicos;
+
         // El resumen general es de la historia completa; lo del período sale de los movimientos.
         $resumen = $this->resumen($idBeneficiario, $tipo);
-        $ultimo = end($movimientos) ?: null;
+        $ultimo = end($economicos) ?: null;
 
         // Facturado y facturas DEL PERÍODO, según el criterio elegido. Sin período, coincide con
         // el total. El renglón de saldo anterior no cuenta.
-        $facturasPeriodo = array_filter($movimientos, fn($m) => $m['tipo'] === 'FACTURA');
+        $facturasPeriodo = array_filter($economicos, fn($m) => $m['tipo'] === 'FACTURA');
         $resumen['total_facturado']   = round(array_sum(array_column($facturasPeriodo, 'debe')), 2);
         $resumen['cantidad_facturas'] = count($facturasPeriodo);
         $resumen['criterio']          = $criterio;
+        $resumen['vista']             = $vista;
         $resumen['desde']             = $desde;
         $resumen['hasta']             = $hasta;
 

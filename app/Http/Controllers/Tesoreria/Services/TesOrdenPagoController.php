@@ -472,7 +472,7 @@ class TesOrdenPagoController extends Controller
     }
 
     /**
-     * GET /v1/tesoreria/cuenta-corriente?id_beneficiario=&tipo_beneficiario=&desde=&hasta=
+     * GET /v1/tesoreria/cuenta-corriente?id_beneficiario=&tipo_beneficiario=&desde=&hasta=&criterio=&vista=
      *
      * Cuenta corriente del prestador o proveedor: resumen, movimientos y anticipos con saldo.
      */
@@ -493,7 +493,9 @@ class TesOrdenPagoController extends Controller
                     $request->query('desde'),
                     $request->query('hasta'),
                     // recepcion (por defecto) | comprobante | emision_opa
-                    $request->query('criterio')
+                    $request->query('criterio'),
+                    // economica (por defecto) | financiera: pagos por medio de pago (R-00000727)
+                    $request->query('vista')
                 ),
                 200
             );

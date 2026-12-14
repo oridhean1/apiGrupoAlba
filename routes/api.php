@@ -903,6 +903,12 @@ Route::group([
     'prefix' => '/v1/liquidaciones'
 ], function () {
     Route::post('procesar-adjunto', [App\Http\Controllers\liquidaciones\LiqDocumentosAdjuntosController::class, 'postCargarNormaOperativa']);
+    // R-00000368: Liquidaciones Hospitalarias
+    Route::post('hospitalarias/importar', [App\Http\Controllers\liquidaciones\LiqHospitalariasController::class, 'postImportar']);
+    Route::get('hospitalarias/listar', [App\Http\Controllers\liquidaciones\LiqHospitalariasController::class, 'getListar']);
+    Route::get('hospitalarias/exportar-detalle', [App\Http\Controllers\liquidaciones\LiqHospitalariasController::class, 'getExportarDetalle']);
+    Route::get('hospitalarias/exportar-sintesis', [App\Http\Controllers\liquidaciones\LiqHospitalariasController::class, 'getExportarSintesis']);
+    Route::get('hospitalarias/combos', [App\Http\Controllers\liquidaciones\LiqHospitalariasController::class, 'getCombos']);
     Route::post('procesar-liquidacion-practicas', [App\Http\Controllers\liquidaciones\LiquidacionesController::class, 'postProcesarLiquidacion']);
     Route::post('alta-debito-interno', [App\Http\Controllers\liquidaciones\DebitoInternoController::class, 'postAltaDocumento']);
     Route::post('update-linea', [App\Http\Controllers\liquidaciones\LiquidacionesController::class, 'postUpdateLinea']);
