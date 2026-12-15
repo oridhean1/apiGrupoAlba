@@ -80,7 +80,7 @@ class TesCuentasFiltrosRepository
     {
         $base = $conciliables
             ? TesRegistroExtractoRepository::movimientosVigentes()
-                ->whereDoesntHave('matcheos', fn($q) => $q->where('estado', 1))
+                ->sinConciliar()
             : TesMovientosCuentaBancariaEntity::query();
         return $base->with(['cuenta'])
             ->when(!empty($desde), fn($q) => $q->where(DB::raw('DATE(fecha_movimiento)'), '>=', $desde))

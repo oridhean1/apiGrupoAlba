@@ -261,6 +261,53 @@ class TesExtractosBacariosController extends Controller
         }
     }
 
+    /** GET: histórico de movimientos de las cuentas de una razón, con estado de conciliación (R-00000722 p.9). */
+    public function getMovimientosConciliacion(Request $request, \App\Http\Controllers\Tesoreria\Repository\TesConciliacionMovimientosRepository $repo)
+    {
+        try {
+            return response()->json($repo->listar($request->only(['id_razon', 'id_cuenta_bancaria', 'desde', 'hasta', 'estado'])));
+        } catch (\Throwable $th) {
+            return response()->json(['message' => $th->getMessage()], 409);
+        }
+    }
+
+    /** POST: concilia a mano un movimiento sin línea de extracto, con motivo (R-00000722 p.8). */
+    public function getConciliarSinExtracto(Request $request, \App\Http\Controllers\Tesoreria\Repository\TesConciliacionMovimientosRepository $repo)
+    {
+        try {
+            $fila = $repo->conciliarSinExtracto($request->id_movimiento, $request->id_razon, $request->motivo);
+            return response()->json(['message' => 'Movimiento conciliado sin extracto.', 'data' => $fila]);
+        } catch (\Throwable $th) {
+            return response()->json(['message' => $th->getMessage()], 409);
+        }
+    }
+
+    /** POST: deshace una conciliación sin extracto (R-00000722 p.8). */
+    public function getDeshacerSinExtracto(Request $request, \App\Http\Controllers\Tesoreria\Repository\TesConciliacionMovimientosRepository $repo)
+    {
+        try {
+            $fila = $repo->deshacerSinExtracto($request->id_movimiento, $request->id_razon);
+            return response()->json(['message' => 'Conciliación deshecha. El movimiento volvió a pendiente.', 'data' => $fila]);
+        } catch (\Throwable $th) {
+            return response()->json(['message' => $th->getMessage()], 409);
+        }
+    }
+
+    /** POST: concilia varias líneas contra un movimiento cuya suma coincide (R-00000722 p.12). */
+    public function getConciliarAgrupado(Request $request, TesExtractoBancariosRepository $repoExtracto)
+    {
+        try {
+            $lineas = $repoExtracto->conciliarAgrupado(
+                (array) $request->ids_extracto,
+                $request->ids_movimiento ?: [$request->id_movimiento_interno], // 1 línea ↔ N movimientos
+                $request->observaciones
+            );
+            return response()->json(['message' => 'Conciliación agrupada confirmada.', 'data' => $lineas]);
+        } catch (\Throwable $th) {
+            return response()->json(['message' => $th->getMessage()], 409);
+        }
+    }
+
     public function getConfirmarMatch(Request $request, TesExtractoBancariosRepository $repoExtracto)
     {
         try {
