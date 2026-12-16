@@ -1205,6 +1205,7 @@ Route::group(
         Route::get('cuenta-bancaria-id', [App\Http\Controllers\Tesoreria\Services\TesCuentasFilterController::class, 'findById']);
         Route::get('consultar-extractos-bancarios', [App\Http\Controllers\Tesoreria\Services\TesExtractosBacariosController::class, 'getFiltrar']);
         Route::get('conceptos-bancarios-extracto', [App\Http\Controllers\Tesoreria\Services\TesExtractosBacariosController::class, 'getConceptosBancarios']); // R-00000689 E5
+        Route::get('conciliacion-movimientos', [App\Http\Controllers\Tesoreria\Services\TesExtractosBacariosController::class, 'getMovimientosConciliacion']); // R-00000722 p.9
         Route::get('detalle-pagos-confirmados-opa', [App\Http\Controllers\Tesoreria\Services\TesPagosController::class, 'getListarDetallePago']);
         Route::get('ver-comp-ope-manual', [App\Http\Controllers\Tesoreria\Services\TesOperacionesManualesController::class, 'getVerAdjunto']);
         Route::get('filtrar-cheques', [App\Http\Controllers\Tesoreria\Services\TesChequesController::class, 'getListarCheques']);
@@ -1269,6 +1270,9 @@ Route::group(
         Route::post('guardar-conciliacion-bancaria', [App\Http\Controllers\Tesoreria\Services\TesExtractosBacariosController::class, 'getGuardarConciliacion']);
         Route::post('ejecutar-cygnus-finance-ai', [App\Http\Controllers\Tesoreria\Services\CygnusFinanceAiController::class, 'ejecutarMotorMatching']);
         Route::post('confirmar-match-extracto', [App\Http\Controllers\Tesoreria\Services\TesExtractosBacariosController::class, 'getConfirmarMatch']);
+        Route::post('conciliar-agrupado-extracto', [App\Http\Controllers\Tesoreria\Services\TesExtractosBacariosController::class, 'getConciliarAgrupado']); // R-00000722 p.12
+        Route::post('conciliar-movimiento-sin-extracto', [App\Http\Controllers\Tesoreria\Services\TesExtractosBacariosController::class, 'getConciliarSinExtracto']); // R-00000722 p.8
+        Route::post('deshacer-movimiento-sin-extracto', [App\Http\Controllers\Tesoreria\Services\TesExtractosBacariosController::class, 'getDeshacerSinExtracto']); // R-00000722 p.8
         Route::post('registrar-movimiento-extracto', [App\Http\Controllers\Tesoreria\Services\TesExtractosBacariosController::class, 'getRegistrarMovimientoExtracto']); // R-00000689 E5
         Route::post('anular-registro-extracto', [App\Http\Controllers\Tesoreria\Services\TesExtractosBacariosController::class, 'getAnularRegistroExtracto']); // R-00000689 E5
         Route::post('procesar-cheque', [App\Http\Controllers\Tesoreria\Services\TesChequesController::class, 'getProcesar']);

@@ -136,6 +136,33 @@ class TesExtractoBancariosRepository
                 throw new \Exception('Para conciliar la línea hace falta un movimiento de Tesorería. Si no nació en Tesorería (comisión, impuesto, traspaso…), usá "Registrar con asiento".');
             }
 
+            // Deshacer una línea de un grupo (R-00000722 p.12) deshace el grupo entero: si no, el
+            // movimiento quedaría cubierto a medias y la suma ya no cerraría.
+            // Lo mismo a la inversa (una línea dividida en N movimientos): caen los matcheos de la
+            // línea contra los otros movimientos.
+            if (!$aprobar && $matcheo->estado && $matcheo->id_movimiento_interno) {
+                $movsDeLaLinea = TesConciliacionMatcheoEntity::where('estado', 1)
+                    ->where('id_extracto_bancario', $idExtracto)
+                    ->pluck('id_movimiento_interno')->filter()->push($matcheo->id_movimiento_interno)->unique();
+                $otras = TesConciliacionMatcheoEntity::where('estado', 1)
+                    ->where(fn ($q) => $q->whereIn('id_movimiento_interno', $movsDeLaLinea)
+                        ->orWhere('id_extracto_bancario', $idExtracto))
+                    ->where('id_matching', '!=', $matcheo->id_matching)
+                    ->get();
+                foreach ($otras as $otro) {
+                    $otro->estado = 0;
+                    $otro->id_usuario_aprobador = $this->user?->cod_usuario;
+                    $otro->fecha_matching = $this->fechaActual;
+                    $otro->save();
+                    TesExtractosBancariosEntity::where('id_extracto', $otro->id_extracto_bancario)->update([
+                        'estado_conciliacion' => 'PENDIENTE',
+                        'id_movimiento_match' => null,
+                        'id_usuario_confirma' => $this->user?->cod_usuario,
+                        'fecha_confirma' => $this->fechaActual,
+                    ]);
+                }
+            }
+
             $matcheo->estado = $aprobar ? 1 : 0;
             $matcheo->id_usuario_aprobador = $this->user?->cod_usuario;
             $matcheo->fecha_matching = $this->fechaActual;
@@ -155,6 +182,125 @@ class TesExtractoBancariosRepository
     }
 
     /**
+     * Conciliación agrupada (R-00000722 p.12), en los dos sentidos que pidió el cliente:
+     *  - N líneas del extracto ↔ 1 movimiento: el banco informa 3 transferencias de $50.000 y en el
+     *    sistema hay un pago de $150.000;
+     *  - 1 línea ↔ N movimientos: el banco informa una transferencia de $150.000 y en el sistema hay
+     *    3 movimientos de $50.000.
+     * Una de las dos puntas es siempre una sola (N:M no: no se sabría qué deshacer junto).
+     * Todo o nada, en una transacción. Corta si cualquier línea o movimiento no cumple — ver
+     * CLAUDE.md, "una guarda que protege plata nunca se apaga sola".
+     */
+    public function conciliarAgrupado(array $idsExtracto, $idsMovimiento, $observaciones = null)
+    {
+        $limpiar = fn ($ids) => array_values(array_unique(array_map('intval', array_filter((array) $ids))));
+        $idsExtracto = $limpiar($idsExtracto);
+        $idsMovimiento = $limpiar($idsMovimiento);
+        if (!$idsExtracto) {
+            throw new \Exception('Elegí las líneas del extracto a conciliar.');
+        }
+        if (!$idsMovimiento) {
+            throw new \Exception('Elegí los movimientos de Tesorería contra los que se concilia.');
+        }
+        if (count($idsExtracto) > 1 && count($idsMovimiento) > 1) {
+            throw new \Exception('Se concilian varias líneas contra un movimiento, o una línea contra varios movimientos; no varias contra varias.');
+        }
+        if (count($idsExtracto) + count($idsMovimiento) < 3) {
+            throw new \Exception('Para una línea contra un movimiento usá la conciliación común.');
+        }
+
+        return DB::transaction(function () use ($idsExtracto, $idsMovimiento, $observaciones) {
+            $lineas = TesExtractosBancariosEntity::lockForUpdate()->whereIn('id_extracto', $idsExtracto)->get();
+            if ($lineas->count() !== count($idsExtracto)) {
+                throw new \Exception('Alguna de las líneas elegidas no existe.');
+            }
+            $movs = \App\Models\Tesoreria\TesMovientosCuentaBancariaEntity::lockForUpdate()->whereIn('id_movimiento', $idsMovimiento)->get();
+            if ($movs->count() !== count($idsMovimiento)) {
+                throw new \Exception('Alguno de los movimientos elegidos no existe.');
+            }
+            $vigentes = TesRegistroExtractoRepository::movimientosVigentes()->whereIn('id_movimiento', $idsMovimiento)->pluck('id_movimiento')->map('intval')->all();
+
+            $cuenta = (int) $movs->first()->id_cuenta_bancaria;
+            $tipoMov = $movs->first()->tipo_movimiento;
+            $sumaMovs = 0.0;
+            foreach ($movs as $mov) {
+                $ref = "El movimiento {$mov->id_movimiento}";
+                // Un movimiento anulado (o el propio movimiento de ANULACION) no respalda plata del banco.
+                if (!in_array((int) $mov->id_movimiento, $vigentes, true)) {
+                    throw new \Exception("{$ref} está anulado: no se puede conciliar.");
+                }
+                // Misma cuenta ⇒ misma razón social (una cuenta pertenece a una sola razón).
+                if ((int) $mov->id_cuenta_bancaria !== $cuenta) {
+                    throw new \Exception('Los movimientos elegidos son de distintas cuentas bancarias.');
+                }
+                if ($mov->tipo_movimiento !== $tipoMov) {
+                    throw new \Exception('No se pueden mezclar ingresos y egresos.');
+                }
+                if ($mov->conciliado_sin_extracto
+                    || TesConciliacionMatcheoEntity::where('estado', 1)->where('id_movimiento_interno', $mov->id_movimiento)->exists()) {
+                    throw new \Exception("{$ref} ya está conciliado.");
+                }
+                $sumaMovs += abs((float) $mov->monto);
+            }
+
+            $suma = 0.0;
+            foreach ($lineas as $l) {
+                $ref = "La línea del {$l->fecha} por $" . number_format(abs((float) $l->importe), 2, ',', '.');
+                if (str_starts_with((string) $l->estado_conciliacion, 'CONCILIADO')) {
+                    throw new \Exception("{$ref} ya está conciliada. Deshacela antes de agruparla.");
+                }
+                if (empty($l->id_cuenta_bancaria)) {
+                    throw new \Exception("{$ref} no tiene cuenta bancaria propia asignada: no se puede conciliar.");
+                }
+                // Misma cuenta ⇒ misma razón social (una cuenta pertenece a una sola razón).
+                if ((int) $l->id_cuenta_bancaria !== $cuenta) {
+                    throw new \Exception("{$ref} es de otra cuenta bancaria que los movimientos.");
+                }
+                $tipo = TesConciliacionMatchingRepository::tipoMovimientoDeImporte($l->importe);
+                if (!$tipo || $tipo !== $tipoMov) {
+                    throw new \Exception("{$ref} no tiene el mismo sentido (débito/crédito) que los movimientos.");
+                }
+                $suma += abs((float) $l->importe);
+            }
+
+            if (abs($suma - $sumaMovs) >= 0.01) {
+                throw new \Exception('La suma de las líneas ($' . number_format($suma, 2, ',', '.')
+                    . ') no coincide con la de los movimientos ($' . number_format($sumaMovs, 2, ',', '.') . ').');
+            }
+
+            $obs = trim((count($idsExtracto) > 1
+                ? 'Agrupada (' . count($idsExtracto) . ' líneas). '
+                : 'Dividida (' . count($idsMovimiento) . ' movimientos). ') . ($observaciones ?? ''));
+
+            foreach ($lineas as $l) {
+                foreach ($movs as $mov) {
+                    $tipoOrigen = $mov->id_pago
+                        ? ($mov->pago && $mov->pago->opa ? 'ORDEN_PAGO' : 'PAGO')
+                        : ($mov->id_orden_medio ? 'COBRANZA' : 'OPERACION_MANUAL');
+                    TesConciliacionMatcheoEntity::create([
+                        'id_extracto_bancario' => $l->id_extracto,
+                        'id_movimiento_interno' => $mov->id_movimiento,
+                        'tipo_origen_interno' => $tipoOrigen,
+                        'score_obtenido' => 0,
+                        'reglas_cumplidas' => ['Conciliación agrupada: suma de líneas = suma de movimientos'],
+                        'estado' => 1,
+                        'id_usuario_aprobador' => $this->user?->cod_usuario,
+                        'fecha_matching' => $this->fechaActual,
+                        'observaciones' => mb_substr($obs, 0, 255),
+                    ]);
+                }
+                $l->estado_conciliacion = 'CONCILIADO_MANUAL';
+                $l->id_movimiento_match = $movs->first()->id_movimiento; // dividida: el resto, en los matcheos
+                $l->id_usuario_confirma = $this->user?->cod_usuario;
+                $l->fecha_confirma = $this->fechaActual;
+                $l->save();
+            }
+
+            return $lineas;
+        });
+    }
+
+    /**
      * Asientos que respaldan una línea conciliada, con sus cuentas (R-00000722 p.4): el visor los
      * muestra debajo de la línea. Según qué se concilió:
      *  - registro con asiento: REGISTRO_BANCARIO con numero_referencia = id_extracto;
@@ -168,25 +314,29 @@ class TesExtractoBancariosRepository
         $ids = collect();
 
         if (str_starts_with((string) $extracto->estado_conciliacion, 'CONCILIADO')) {
-            $matcheo = $extracto->matcheos->first();
-            $mov = $matcheo?->movimiento;
+            // Una línea dividida (R-00000722 p.12, 1 línea ↔ N movimientos) tiene un matcheo
+            // aprobado por movimiento: se juntan los asientos de todos.
+            $aprobados = $extracto->matcheos->where('estado', 1);
+            foreach ($aprobados->isEmpty() ? $extracto->matcheos->take(1) : $aprobados as $matcheo) {
+                $mov = $matcheo?->movimiento;
 
-            if ($matcheo?->tipo_origen_interno === TesRegistroExtractoRepository::ORIGEN) {
-                $ids = DB::table('tb_cont_asientos_contables')
-                    ->where('asiento_modelo', TesRegistroExtractoRepository::MODELO_ASIENTO)
-                    ->where('numero_referencia', $extracto->id_extracto)
-                    ->pluck('id_asiento_contable');
-            } elseif ($mov?->id_pago) {
-                $ids = DB::table('tb_cont_asientos_pago_historial')
-                    ->where('id_pago', $mov->id_pago)
-                    ->where('es_contraasiento', 0)
-                    ->pluck('id_asiento_contable');
-            } elseif ($mov?->id_orden_medio) {
-                $ids = DB::table('tb_cont_asientos_contables')
-                    ->where(fn ($q) => $q
-                        ->where(fn ($q) => $q->where('asiento_modelo', 'DEPOSITO_VALORES')->where('numero_referencia', $mov->id_orden_medio))
-                        ->orWhere(fn ($q) => $q->where('asiento_modelo', 'COBRANZA')->where('numero_referencia', $mov->medio?->id_orden_cobranza)))
-                    ->pluck('id_asiento_contable');
+                if ($matcheo?->tipo_origen_interno === TesRegistroExtractoRepository::ORIGEN) {
+                    $ids = $ids->merge(DB::table('tb_cont_asientos_contables')
+                        ->where('asiento_modelo', TesRegistroExtractoRepository::MODELO_ASIENTO)
+                        ->where('numero_referencia', $extracto->id_extracto)
+                        ->pluck('id_asiento_contable'));
+                } elseif ($mov?->id_pago) {
+                    $ids = $ids->merge(DB::table('tb_cont_asientos_pago_historial')
+                        ->where('id_pago', $mov->id_pago)
+                        ->where('es_contraasiento', 0)
+                        ->pluck('id_asiento_contable'));
+                } elseif ($mov?->id_orden_medio) {
+                    $ids = $ids->merge(DB::table('tb_cont_asientos_contables')
+                        ->where(fn ($q) => $q
+                            ->where(fn ($q) => $q->where('asiento_modelo', 'DEPOSITO_VALORES')->where('numero_referencia', $mov->id_orden_medio))
+                            ->orWhere(fn ($q) => $q->where('asiento_modelo', 'COBRANZA')->where('numero_referencia', $mov->medio?->id_orden_cobranza)))
+                        ->pluck('id_asiento_contable'));
+                }
             }
         }
 
