@@ -137,17 +137,23 @@ class TesIngClienteRepository
             ->groupBy('id_orden_cobranza');
 
         $nro = fn($pv, $n) => sprintf('%05d-%08d', $pv, $n);
+        $imputadasAlImportar = $this->imputacionesDeImportacionNc($idRazon, $idCliente);
         $movs = [];
         foreach ($comprobantes as $c) {
             $esNc = $c->clase === 'NC';
+            // NC repartida entre varias facturas al importarla (R-00000712): todas, con su importe.
+            $imputadas = $esNc ? ($imputadasAlImportar[$c->id_comprobante] ?? collect()) : collect();
+            $aplicaA = $imputadas->count() > 1
+                ? 'Aplica a ' . $imputadas->map(fn($i) => $nro($i->punto_venta, $i->numero) . ' (' . number_format((float) $i->importe, 2, ',', '.') . ')')->implode(', ')
+                : ($c->id_comprobante_asociado
+                    ? 'Aplica a ' . optional($comprobantes->firstWhere('id_comprobante', $c->id_comprobante_asociado), fn($f) => $nro($f->punto_venta, $f->numero))
+                    : '');
             $movs[] = [
                 'fecha' => $c->fecha_emision,
                 'tipo' => $c->clase,
                 'comprobante' => "{$c->descripcion} {$nro($c->punto_venta, $c->numero)}",
                 'detalle' => $esNc
-                    ? trim(($c->id_comprobante_asociado
-                        ? 'Aplica a ' . optional($comprobantes->firstWhere('id_comprobante', $c->id_comprobante_asociado), fn($f) => $nro($f->punto_venta, $f->numero))
-                        : '') . ((float) $c->saldo > 0 ? ' · saldo a favor ' . number_format((float) $c->saldo, 2, ',', '.') : ''), ' ·')
+                    ? trim($aplicaA . ((float) $c->saldo > 0 ? ' · saldo a favor ' . number_format((float) $c->saldo, 2, ',', '.') : ''), ' ·')
                     : 'Saldo ' . number_format((float) $c->saldo, 2, ',', '.'),
                 'debe' => $esNc ? 0 : (float) $c->importe_total,
                 'haber' => $esNc ? (float) $c->importe_total : 0,
@@ -230,7 +236,24 @@ class TesIngClienteRepository
         ];
     }
 
-    /** Saldo a favor de NC usado en otras facturas (no la aplicación a su propia factura): se puede deshacer. */
+    /**
+     * Imputaciones hechas al importar cada NC (a una o varias facturas), agrupadas por NC. Se graban
+     * con el mismo `fecha_registra` que la NC (TesIngComprobanteRepository::aplicarNotaCredito()).
+     */
+    private function imputacionesDeImportacionNc($idRazon, $idCliente)
+    {
+        return DB::table('tb_tes_ing_imputacion as i')
+            ->join('tb_tes_ing_comprobante as nc', 'nc.id_comprobante', '=', 'i.id_comprobante_nc')
+            ->join('tb_tes_ing_comprobante as f', 'f.id_comprobante', '=', 'i.id_comprobante')
+            ->where('nc.id_razon', $idRazon)->where('nc.id_cliente', $idCliente)
+            ->where('i.anulado', 0)
+            ->whereColumn('i.fecha_registra', 'nc.fecha_registra')
+            ->orderBy('i.id_imputacion')
+            ->get(['i.id_comprobante_nc', 'i.importe', 'f.punto_venta', 'f.numero'])
+            ->groupBy('id_comprobante_nc');
+    }
+
+    /** Saldo a favor de NC usado en otras facturas (no lo imputado al importarla): se puede deshacer. */
     private function aplicacionesDeSaldoNc($idRazon, $idCliente): array
     {
         return DB::table('tb_tes_ing_imputacion as i')
@@ -238,7 +261,7 @@ class TesIngClienteRepository
             ->join('tb_tes_ing_comprobante as f', 'f.id_comprobante', '=', 'i.id_comprobante')
             ->where('nc.id_razon', $idRazon)->where('nc.id_cliente', $idCliente)
             ->where('i.anulado', 0)
-            ->whereColumn('i.id_comprobante', '<>', 'nc.id_comprobante_asociado')
+            ->whereColumn('i.fecha_registra', '<>', 'nc.fecha_registra')
             ->orderByDesc('i.id_imputacion')
             ->get(['i.id_imputacion', 'i.importe', 'i.fecha_registra',
                 DB::raw("CONCAT(LPAD(nc.punto_venta,5,'0'),'-',LPAD(nc.numero,8,'0')) AS nc"),

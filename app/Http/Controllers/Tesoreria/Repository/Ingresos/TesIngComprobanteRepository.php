@@ -24,7 +24,9 @@ use Illuminate\Support\Facades\DB;
  * comprobantes, la imputación de cada NC a su factura y el asiento de cada comprobante.
  *
  * Las NC necesitan la factura a la que aplican, que el export de ARCA no trae: llega en
- * `$asociaciones` = [fila => id_comprobante | 'fila:N'] ('fila:N' = una factura del mismo archivo).
+ * `$asociaciones` = [fila => ref] con ref = id_comprobante | 'fila:N' ('fila:N' = una factura del
+ * mismo archivo). Una NC puede repartirse entre varias facturas (R-00000712): entonces llega
+ * [fila => [['ref' => ..., 'importe' => ...], ...]] con el monto que el usuario asigna a cada una.
  */
 class TesIngComprobanteRepository
 {
@@ -108,7 +110,10 @@ class TesIngComprobanteRepository
                 $idPorFila[$f['fila']] = $comprobante->id_comprobante;
 
                 if ($f['clase'] === 'NC') {
-                    $this->aplicarNotaCredito($comprobante, $idAsociado);
+                    $this->aplicarNotaCredito($comprobante, array_map(fn($i) => [
+                        'id_comprobante' => str_starts_with($i['ref'], 'fila:') ? $idPorFila[(int) substr($i['ref'], 5)] : (int) $i['ref'],
+                        'importe' => $i['importe'],
+                    ], $f['imputaciones']));
                 }
 
                 $asiento = $this->asientos->crearAsientoComprobanteVenta([
@@ -137,32 +142,57 @@ class TesIngComprobanteRepository
     }
 
     /**
-     * Aplica la NC a su factura hasta el saldo de ésta (con la fila bloqueada); lo que sobra queda
-     * en `saldo` de la NC como saldo a favor del cliente.
+     * Aplica la NC a sus facturas con el importe resuelto para cada una (con la fila bloqueada); lo
+     * que sobra queda en `saldo` de la NC como saldo a favor del cliente.
+     *
+     * Estas imputaciones llevan el mismo `fecha_registra` que la NC: es lo que las distingue de las
+     * aplicaciones de saldo a favor posteriores (ver esImputacionDeLaImportacion()).
+     *
+     * @param array $lineas [['id_comprobante' => int, 'importe' => float], ...]
      */
-    private function aplicarNotaCredito(TesIngComprobanteEntity $nc, $idFactura): void
+    private function aplicarNotaCredito(TesIngComprobanteEntity $nc, array $lineas): void
     {
-        $factura = TesIngComprobanteEntity::where('id_comprobante', $idFactura)->lockForUpdate()->first();
+        $aplicado = 0;
+        foreach ($lineas as $l) {
+            $factura = TesIngComprobanteEntity::where('id_comprobante', $l['id_comprobante'])->lockForUpdate()->first();
 
-        if (!$factura || $factura->id_razon != $nc->id_razon || $factura->id_cliente != $nc->id_cliente) {
-            throw new Exception("La NC {$nc->punto_venta}-{$nc->numero} apunta a una factura de otro cliente o razón social.");
-        }
+            if (!$factura || $factura->id_razon != $nc->id_razon || $factura->id_cliente != $nc->id_cliente) {
+                throw new Exception("La NC {$nc->punto_venta}-{$nc->numero} apunta a una factura de otro cliente o razón social.");
+            }
 
-        $aplica = round(min((float) $nc->importe_total, max(0, (float) $factura->saldo)), 2);
-        if ($aplica > 0) {
+            $importe = round((float) $l['importe'], 2);
+            if ($importe <= 0) {
+                continue;
+            }
+            // El saldo se validó en la vista previa; si cambió desde entonces, no se aplica de más.
+            if ($importe > (float) $factura->saldo + 0.009) {
+                throw new Exception("La factura {$factura->punto_venta}-{$factura->numero} tiene saldo {$factura->saldo} y la NC {$nc->punto_venta}-{$nc->numero} le asigna {$importe}. Volvé a revisar el archivo.");
+            }
+
             TesIngImputacionEntity::create([
                 'id_comprobante' => $factura->id_comprobante,
                 'id_comprobante_nc' => $nc->id_comprobante,
-                'importe' => $aplica,
+                'importe' => $importe,
                 'cod_usuario' => $this->user->cod_usuario,
                 'fecha_registra' => $this->fechaActual,
             ]);
-            $factura->saldo = round((float) $factura->saldo - $aplica, 2);
+            $factura->saldo = round((float) $factura->saldo - $importe, 2);
             $factura->save();
+            $aplicado += $importe;
         }
 
-        $nc->saldo = round((float) $nc->importe_total - $aplica, 2);
+        $nc->saldo = round((float) $nc->importe_total - $aplicado, 2);
         $nc->save();
+    }
+
+    /**
+     * La imputación de una NC hecha al importarla (a una o varias facturas) no se deshace desde la
+     * cuenta corriente. Se graba con el mismo `fecha_registra` que la NC; una aplicación de saldo a
+     * favor posterior se hace en otro momento.
+     */
+    private function esImputacionDeLaImportacion(TesIngImputacionEntity $i, TesIngComprobanteEntity $nc): bool
+    {
+        return (string) $i->fecha_registra === (string) $nc->fecha_registra;
     }
 
     /**
@@ -209,7 +239,7 @@ class TesIngComprobanteRepository
 
     /**
      * Deshace una aplicación de saldo a favor hecha con aplicarSaldoNotaCredito(). La aplicación
-     * original de la NC a su factura (la de la importación) no se deshace por acá.
+     * original de la NC a sus facturas (la de la importación) no se deshace por acá.
      */
     public function desaplicarSaldoNotaCredito($idImputacion): void
     {
@@ -219,8 +249,8 @@ class TesIngComprobanteRepository
                 throw new Exception('Aplicación de nota de crédito inexistente o ya deshecha.');
             }
             $nc = $this->comprobanteBloqueado($i->id_comprobante_nc, ['NC'], 'Nota de crédito');
-            if ($nc->id_comprobante_asociado == $i->id_comprobante) {
-                throw new Exception('Es la aplicación de la NC a su propia factura: no se deshace desde acá.');
+            if ($this->esImputacionDeLaImportacion($i, $nc)) {
+                throw new Exception('Es la aplicación de la NC a su factura al importarla: no se deshace desde acá.');
             }
             $factura = TesIngComprobanteEntity::lockForUpdate()->find($i->id_comprobante);
 
@@ -413,13 +443,14 @@ class TesIngComprobanteRepository
                 }
             }
 
-            $ref = isset($asociaciones[$f['fila']]) ? (string) $asociaciones[$f['fila']] : null;
+            if ($f['clase'] === 'NC') {
+                $this->resolverImputacionesNc($f, $asociaciones[$f['fila']] ?? null, $saldoUsado);
+                continue;
+            }
+
+            // ND: una sola factura, opcional.
+            $ref = isset($asociaciones[$f['fila']]) && !is_array($asociaciones[$f['fila']]) ? (string) $asociaciones[$f['fila']] : null;
             if ($ref === null || $ref === '') {
-                if ($f['clase'] === 'NC') {
-                    $f['errores'][] = empty($f['candidatas'])
-                        ? 'NC sin factura a la que aplicar: el cliente no tiene facturas con saldo de la misma letra.'
-                        : 'Elegir la factura a la que aplica la NC.';
-                }
                 continue;
             }
 
@@ -429,26 +460,107 @@ class TesIngComprobanteRepository
                 continue;
             }
 
-            if (str_starts_with($ref, 'fila:')) {
-                $f['fila_asociada'] = (int) substr($ref, 5);
-            } else {
-                $f['id_comprobante_asociado'] = (int) $ref;
-            }
-
-            // Lo que la NC no puede aplicar a su factura (ya cobrada) queda como saldo a favor del
-            // cliente en la propia NC (README 9, respuesta 6 de la segunda ronda).
-            if ($f['clase'] === 'NC') {
-                $disponible = max(0, round($elegida['saldo'] - ($saldoUsado[$ref] ?? 0), 2));
-                $aplica = min($f['importe_total'], $disponible);
-                $saldoUsado[$ref] = ($saldoUsado[$ref] ?? 0) + $aplica;
-                if ($f['importe_total'] > $aplica + 0.009) {
-                    $f['avisos'][] = 'Aplica ' . number_format($aplica, 2, ',', '.') . ' a ' . $elegida['descripcion']
-                        . '; quedan ' . number_format($f['importe_total'] - $aplica, 2, ',', '.') . ' como saldo a favor del cliente.';
-                }
-            }
+            $this->asociarFactura($f, $ref);
         }
 
         return $filas;
+    }
+
+    /**
+     * Facturas a las que aplica una NC y cuánto va a cada una (R-00000712). `$valor` es una ref
+     * (una factura: aplica todo lo que admita su saldo, como antes) o [['ref', 'importe'], ...] con
+     * el monto que eligió el usuario para cada factura. El saldo de cada factura descuenta lo que le
+     * asignan otras NC del mismo archivo. Lo que la NC no aplica queda como saldo a favor del
+     * cliente en la propia NC (README 9, respuesta 6 de la segunda ronda).
+     *
+     * Deja en la fila `imputaciones` = [['ref', 'importe'], ...]; la primera factura queda como
+     * factura asociada de la NC.
+     */
+    private function resolverImputacionesNc(array &$f, $valor, array &$saldoUsado): void
+    {
+        $f['imputaciones'] = [];
+        $plata = fn($n) => number_format($n, 2, ',', '.');
+
+        $lineas = is_array($valor)
+            ? array_values(array_filter($valor, fn($l) => is_array($l) && trim((string) ($l['ref'] ?? '')) !== ''))
+            : (trim((string) $valor) !== '' ? [['ref' => (string) $valor, 'importe' => null]] : []);
+
+        if (empty($lineas)) {
+            $f['errores'][] = empty($f['candidatas'])
+                ? 'NC sin factura a la que aplicar: el cliente no tiene facturas con saldo de la misma letra.'
+                : 'Elegir la factura a la que aplica la NC.';
+            return;
+        }
+
+        $refs = array_map(fn($l) => (string) $l['ref'], $lineas);
+        if (count($refs) !== count(array_unique($refs))) {
+            $f['errores'][] = 'La misma factura está elegida más de una vez.';
+            return;
+        }
+
+        $errores = [];
+        $imputaciones = [];
+        $usado = $saldoUsado; // se confirma sólo si la NC queda sin errores
+        foreach ($lineas as $l) {
+            $ref = (string) $l['ref'];
+            $elegida = collect($f['candidatas'])->firstWhere('ref', $ref);
+            if (!$elegida) {
+                $errores[] = 'La factura elegida no es del mismo cliente, razón social y letra.';
+                continue;
+            }
+
+            $disponible = max(0, round($elegida['saldo'] - ($usado[$ref] ?? 0), 2));
+            if (!array_key_exists('importe', $l) || $l['importe'] === null || $l['importe'] === '') {
+                if (count($lineas) > 1) {
+                    $errores[] = "Falta el importe a asignar a {$elegida['descripcion']}.";
+                    continue;
+                }
+                $importe = min($f['importe_total'], $disponible);
+            } elseif (!is_numeric($l['importe']) || $l['importe'] < 0) {
+                $errores[] = "Importe inválido para {$elegida['descripcion']}.";
+                continue;
+            } else {
+                $importe = round((float) $l['importe'], 2);
+            }
+
+            if ($importe > $disponible + 0.009) {
+                $errores[] = "{$elegida['descripcion']} tiene saldo {$plata($disponible)}: no se le pueden asignar {$plata($importe)}.";
+                continue;
+            }
+
+            $usado[$ref] = ($usado[$ref] ?? 0) + $importe;
+            $imputaciones[] = ['ref' => $ref, 'importe' => $importe];
+        }
+
+        $asignado = round(array_sum(array_column($imputaciones, 'importe')), 2);
+        if (empty($errores) && $asignado > $f['importe_total'] + 0.009) {
+            $errores[] = "Se asignan {$plata($asignado)} y la nota de crédito es de {$plata($f['importe_total'])}.";
+        }
+
+        if ($errores) {
+            array_push($f['errores'], ...$errores);
+            return;
+        }
+
+        $saldoUsado = $usado;
+        $f['imputaciones'] = $imputaciones;
+        $this->asociarFactura($f, $imputaciones[0]['ref']);
+
+        if ($f['importe_total'] > $asignado + 0.009) {
+            $f['avisos'][] = count($imputaciones) === 1
+                ? 'Aplica ' . $plata($asignado) . ' a ' . collect($f['candidatas'])->firstWhere('ref', $imputaciones[0]['ref'])['descripcion']
+                    . '; quedan ' . $plata($f['importe_total'] - $asignado) . ' como saldo a favor del cliente.'
+                : 'Quedan ' . $plata($f['importe_total'] - $asignado) . ' sin asignar como saldo a favor del cliente.';
+        }
+    }
+
+    private function asociarFactura(array &$f, string $ref): void
+    {
+        if (str_starts_with($ref, 'fila:')) {
+            $f['fila_asociada'] = (int) substr($ref, 5);
+        } else {
+            $f['id_comprobante_asociado'] = (int) $ref;
+        }
     }
 
     private function tieneCuenta($idRazon, string $tipo): bool
