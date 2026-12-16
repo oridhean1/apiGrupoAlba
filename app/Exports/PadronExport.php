@@ -2,6 +2,7 @@
 
 namespace App\Exports;
 
+use App\Http\Controllers\PadronController;
 use Illuminate\Support\Facades\DB;
 use Maatwebsite\Excel\Concerns\Exportable;
 use Maatwebsite\Excel\Concerns\FromCollection;
@@ -74,13 +75,27 @@ class PadronExport implements FromCollection, WithHeadings, ShouldAutoSize, With
                 DB::raw('TIMESTAMPDIFF(YEAR, tb_padron.fe_nac, CURDATE()) as edad'),
                 'tb_padron.email',
                 'tb_tipo_plan.tipo as plan'
-            )->whereIn('tb_padron.activo', $this->tipo)->orderBy('tb_padron.cuil_tit', 'desc')->orderBy('tb_padron.id_parentesco', 'asc')->get();
-        return $query;
+            )->whereIn('tb_padron.activo', $this->tipo)->orderBy('tb_padron.cuil_tit', 'desc')->orderBy('tb_padron.id_parentesco', 'asc');
+
+        // R-00000660: datos de la baja al final, solo en las bases con tb_padron.id_obra_baja (Alba); en OSV el Excel queda igual.
+        // Se completan solo si hay fecha de baja válida (el alta la limpia; 1900/1970 son fechas de relleno, igual que en la pantalla del padrón).
+        if (PadronController::rnosBajaHabilitado()) {
+            $sinBaja = "IFNULL(tb_padron.fe_baja, '1900-01-01') <= '1970-01-01'";
+            $query->leftJoin('tb_bajas_motivos', 'tb_bajas_motivos.id_baja_motivos', '=', 'tb_padron.id_baja_motivos')
+                ->leftJoin('tb_obras_sociales', 'tb_obras_sociales.id_obra', '=', 'tb_padron.id_obra_baja')
+                ->addSelect([
+                    DB::raw("CASE WHEN $sinBaja THEN NULL ELSE DATE_FORMAT(tb_padron.fe_baja, '%d/%m/%Y') END AS fecha_baja"),
+                    DB::raw("CASE WHEN $sinBaja THEN NULL ELSE TRIM(tb_bajas_motivos.motivo_baja) END AS motivo_baja"),
+                    DB::raw("CASE WHEN $sinBaja OR tb_obras_sociales.id_obra IS NULL THEN NULL ELSE CONCAT(tb_obras_sociales.rnos, ' - ', tb_obras_sociales.denominacion) END AS rnos_rnas"),
+                ]);
+        }
+
+        return $query->get();
     }
 
     public function headings(): array
     {
-        return [
+        $headings = [
             'CUIT',
             'CUIL TITULAR',
             'PARENTESCO',
@@ -111,8 +126,14 @@ class PadronExport implements FromCollection, WithHeadings, ShouldAutoSize, With
             'ORIGEN',
             'EDAD',
             'EMAIL',
-            'PLAN'
+            'PLAN',
         ];
+
+        if (PadronController::rnosBajaHabilitado()) {
+            $headings = array_merge($headings, ['FECHA BAJA', 'MOTIVO BAJA', 'RNOS/RNAS']);
+        }
+
+        return $headings;
     }
 
     public function styles($excel)

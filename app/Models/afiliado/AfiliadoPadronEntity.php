@@ -70,6 +70,7 @@ class AfiliadoPadronEntity extends Model
         'credencial',
         'extracapita',
         'id_baja_motivos',
+        'id_obra_baja',
         'id_comercial_origen',
         'id_comercial_caja',
         'discapacidad',

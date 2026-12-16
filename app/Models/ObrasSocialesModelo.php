@@ -16,6 +16,7 @@ class ObrasSocialesModelo extends Model
         'rnos',
         'denominacion',
         'sigla',
-        'id_gerenciadora'
+        'id_gerenciadora',
+        'activo'
     ];
 }

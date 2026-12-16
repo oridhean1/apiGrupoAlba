@@ -418,6 +418,13 @@ Route::group([
     Route::get('filterComercialcaja', [App\Http\Controllers\configuracion\ComercialCajaController::class, 'getListaComercialCaja']);
     Route::post('deleteComercialCaja', [App\Http\Controllers\configuracion\ComercialCajaController::class, 'deleteComercialCaja']);
 
+    // Gestión RNOS/RNAS (tb_obras_sociales)
+    Route::get('rnos-rnas', [App\Http\Controllers\configuracion\RnosRnasController::class, 'getLista']);
+    Route::get('rnos-rnas/activos', [App\Http\Controllers\configuracion\RnosRnasController::class, 'getListaActivas']);
+    Route::get('rnos-rnas/{id}', [App\Http\Controllers\configuracion\RnosRnasController::class, 'getId']);
+    Route::post('rnos-rnas/save', [App\Http\Controllers\configuracion\RnosRnasController::class, 'save']);
+    Route::post('rnos-rnas/estado', [App\Http\Controllers\configuracion\RnosRnasController::class, 'updateEstado']);
+
     Route::post('saveComercialOrigen', [App\Http\Controllers\configuracion\ComercialOrigenController::class, 'saveComercialOrigen']);
     Route::post('updateEstadoComercialOrigen', [App\Http\Controllers\configuracion\ComercialOrigenController::class, 'updateEstado']);
     Route::post('postsaveComercialOrigen', [App\Http\Controllers\configuracion\ComercialOrigenController::class, 'saveComercialOrigen']);

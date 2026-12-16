@@ -17,6 +17,7 @@ use App\Models\PrestacionesMedicas\PrestacionesPracticaLaboratorioEntity;
 use App\Models\AuditoriaPadronModelo;
 use App\Models\BajasAfiliadosModel;
 use App\Models\DetalleTipoDocAfiliadoModelo;
+use App\Models\ObrasSocialesModelo;
 use App\Models\PadronComercialModelo;
 use App\Models\RelacionLaboralModelo;
 use App\Models\User;
@@ -36,6 +37,22 @@ use Maatwebsite\Excel\Facades\Excel;
 
 class PadronController extends Controller
 {
+    /** tb_bajas_motivos.id_baja_motivos de "BAJA POR OPCION" (R-00000660). */
+    const MOTIVO_BAJA_POR_OPCION = 1;
+
+    /**
+     * R-00000660: el RNOS/RNAS de la baja está habilitado solo si la base tiene tb_padron.id_obra_baja
+     * (se agrega con R-00000660.sql). La API es la misma para Alba y OSV: en OSV, sin la columna, nada cambia.
+     */
+    public static function rnosBajaHabilitado(): bool
+    {
+        static $habilitado = null;
+        if ($habilitado === null) {
+            $habilitado = Schema::hasColumn('tb_padron', 'id_obra_baja');
+        }
+        return $habilitado;
+    }
+
     public function getPadron()
     {
         $padron = AfiliadoPadronEntity::with([
@@ -336,14 +353,25 @@ class PadronController extends Controller
 
         $familia = AfiliadoPadronEntity::where('cuil_tit', $query->cuil_tit)->get();
         if ($request->insertar == 'BAJA') {
+            // R-00000660: en la BAJA POR OPCION se guarda el RNOS/RNAS al que se va el afiliado; con otro motivo queda vacío.
+            // Solo en las bases que tienen tb_padron.id_obra_baja (Alba); en OSV la baja sigue igual que antes.
+            $conRnos = self::rnosBajaHabilitado();
+            $idObraBaja = null;
+            if ($conRnos && $request->id_baja_motivos == self::MOTIVO_BAJA_POR_OPCION) {
+                $idObraBaja = $request->id_obra_baja;
+                if (!$idObraBaja || !ObrasSocialesModelo::where('id_obra', $idObraBaja)->exists()) {
+                    return response()->json(['message' => 'Seleccione el RNOS/RNAS para la baja por opción.'], 422);
+                }
+            }
+            $rnosAhora = $conRnos ? ['id_obra_baja' => $idObraBaja] : [];
             if ($request->fe_baja <= $now) {
                 $request->activo = 0;
             } else {
                 $request->activo = 1;
             }
             if ($query->id_parentesco != '00') {
-                $arrayUpdate[] = array('fe_baja' => $request->fe_baja, 'id_baja_motivos' => $request->id_baja_motivos, 'activo' => $request->activo, 'observaciones' => $request->observaciones);
-                $arrayAntes[] = array('fe_baja' => $query->fe_baja, 'id_baja_motivos' => $query->id_baja_motivos, 'activo' => $query->activo, 'observaciones' => $query->observaciones);
+                $arrayUpdate[] = array('fe_baja' => $request->fe_baja, 'id_baja_motivos' => $request->id_baja_motivos, 'activo' => $request->activo, 'observaciones' => $request->observaciones) + $rnosAhora;
+                $arrayAntes[] = array('fe_baja' => $query->fe_baja, 'id_baja_motivos' => $query->id_baja_motivos, 'activo' => $query->activo, 'observaciones' => $query->observaciones) + ($conRnos ? ['id_obra_baja' => $query->id_obra_baja] : []);
                 $user = Auth::user();
                 $ahora = json_encode($arrayUpdate);
                 $antes = json_encode($arrayAntes);
@@ -357,12 +385,12 @@ class PadronController extends Controller
                         'modulo' => 'AFILIADO',
                     ]);
                 }
-                AfiliadoPadronEntity::where('id', $query->id)->update(['activo' => $request->activo, 'fe_baja' => $request->fe_baja, 'id_baja_motivos' => $request->id_baja_motivos, 'observaciones' => $request->observaciones]);
+                AfiliadoPadronEntity::where('id', $query->id)->update(['activo' => $request->activo, 'fe_baja' => $request->fe_baja, 'id_baja_motivos' => $request->id_baja_motivos, 'observaciones' => $request->observaciones] + $rnosAhora);
                 PadronComercialModelo::where('dni', $query->dni)->update(['activo' => $request->activo, 'fe_baja' => $request->fe_baja, 'observaciones' => $request->observaciones]);
             } else {
                 foreach ($familia as $array) {
-                    $arrayUpdate[] = array('fe_baja' => $request->fe_baja, 'id_baja_motivos' => $request->id_baja_motivos, 'activo' => $request->activo, 'observaciones' => $request->observaciones);
-                    $arrayAntes[] = array('fe_baja' => $array->fe_baja, 'id_baja_motivos' => $array->id_baja_motivos, 'activo' => $array->activo, 'observaciones' => $array->observaciones);
+                    $arrayUpdate[] = array('fe_baja' => $request->fe_baja, 'id_baja_motivos' => $request->id_baja_motivos, 'activo' => $request->activo, 'observaciones' => $request->observaciones) + $rnosAhora;
+                    $arrayAntes[] = array('fe_baja' => $array->fe_baja, 'id_baja_motivos' => $array->id_baja_motivos, 'activo' => $array->activo, 'observaciones' => $array->observaciones) + ($conRnos ? ['id_obra_baja' => $array->id_obra_baja] : []);
                     $user = Auth::user();
                     $ahora = json_encode($arrayUpdate);
                     $antes = json_encode($arrayAntes);
@@ -376,7 +404,7 @@ class PadronController extends Controller
                             'modulo' => 'AFILIADO',
                         ]);
                     }
-                    AfiliadoPadronEntity::where('id', $array->id)->update(['activo' => $request->activo, 'fe_baja' => $request->fe_baja, 'id_baja_motivos' => $request->id_baja_motivos, 'observaciones' => $request->observaciones]);
+                    AfiliadoPadronEntity::where('id', $array->id)->update(['activo' => $request->activo, 'fe_baja' => $request->fe_baja, 'id_baja_motivos' => $request->id_baja_motivos, 'observaciones' => $request->observaciones] + $rnosAhora);
                     PadronComercialModelo::where('dni', $array->dni)->update(['activo' => $request->activo, 'fe_baja' => $request->fe_baja, 'observaciones' => $request->observaciones]);
                     User::where('documento', $array->dni)->update(['estado_cuenta' => $request->activo]);
                 }
