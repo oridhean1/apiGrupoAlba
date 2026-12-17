@@ -82,7 +82,7 @@
         @endforeach
         @foreach ($retenciones as $r)
             <tr>
-                <td>Retención Ganancias</td>
+                <td>Retención {{ \App\Models\Tesoreria\Ingresos\TesIngRetencionEntity::descripcion($r->tipo_retencion) }}</td>
                 <td>{{ $r->numero_certificado ? 'N° ' . $r->numero_certificado : '' }}</td>
                 <td class="right">$ {{ number_format($r->importe, 2, ',', '.') }}</td>
             </tr>

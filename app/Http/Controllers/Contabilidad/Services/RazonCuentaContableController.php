@@ -32,10 +32,15 @@ class RazonCuentaContableController extends Controller
             ['grupo' => 'Ventas', 'tipo' => RazonCuentaContableEntity::TIPO_VENTA_INGRESO, 'descripcion' => 'Ingresos por ventas', 'uso' => 'Factura de venta (Haber)'],
             ['grupo' => 'Ventas', 'tipo' => RazonCuentaContableEntity::TIPO_VENTA_IVA, 'descripcion' => 'IVA débito fiscal', 'uso' => 'Factura de venta con IVA'],
             ['grupo' => 'Ventas', 'tipo' => RazonCuentaContableEntity::TIPO_VENTA_RET_GANANCIAS, 'descripcion' => 'Retención de Ganancias sufrida', 'uso' => 'Cobro con retención'],
+            // R-00000728: sólo con el flag (Alba). Sin él no se listan ni se pueden asignar.
+            ...(config('tesoreria.retencion_iibb_jurisdiccion') ? [
+                ['grupo' => 'Ventas', 'tipo' => RazonCuentaContableEntity::TIPO_VENTA_RET_IIBB_BA, 'descripcion' => 'Retención de IIBB Buenos Aires sufrida', 'uso' => 'Cobro con retención'],
+                ['grupo' => 'Ventas', 'tipo' => RazonCuentaContableEntity::TIPO_VENTA_RET_IIBB_CABA, 'descripcion' => 'Retención de IIBB CABA sufrida', 'uso' => 'Cobro con retención'],
+            ] : []),
             ['grupo' => 'Ventas', 'tipo' => RazonCuentaContableEntity::TIPO_VENTA_ANTICIPO, 'descripcion' => 'Anticipos de clientes', 'uso' => 'Cobro de más / anticipo aplicado'],
             ['grupo' => 'Ventas', 'tipo' => RazonCuentaContableEntity::TIPO_VENTA_VALORES_DEP, 'descripcion' => 'Valores a depositar', 'uso' => 'Cheques / eCheq recibidos sin depositar'],
         ];
-        foreach (ConceptosBancarios::CATALOGO as $c) {
+        foreach (ConceptosBancarios::catalogo() as $c) {
             if ($c['tipo']) {
                 $tipos[] = ['grupo' => 'Conceptos bancarios', 'tipo' => $c['tipo'], 'descripcion' => $c['descripcion'], 'uso' => 'Registrar desde el Visor de Conciliación'];
             }

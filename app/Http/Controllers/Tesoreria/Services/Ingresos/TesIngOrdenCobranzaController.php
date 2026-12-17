@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Tesoreria\Services\Ingresos;
 
 use App\Http\Controllers\Tesoreria\Repository\Ingresos\TesIngOrdenCobranzaRepository;
+use App\Models\Tesoreria\Ingresos\TesIngRetencionEntity;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Carbon\Carbon;
 use Illuminate\Database\QueryException;
@@ -19,6 +20,16 @@ class TesIngOrdenCobranzaController extends Controller
     public function getClientes(Request $request, TesIngOrdenCobranzaRepository $repo)
     {
         return response()->json($repo->clientes($request->input('texto')));
+    }
+
+    /** Tipos de retención que admite la orden: [{tipo_retencion, descripcion}]. R-00000728. */
+    public function getTiposRetencion()
+    {
+        $tipos = [];
+        foreach (TesIngRetencionEntity::tipos() as $tipo => $t) {
+            $tipos[] = ['tipo_retencion' => $tipo, 'descripcion' => $t['descripcion']];
+        }
+        return response()->json($tipos);
     }
 
     public function getFacturasPendientes(Request $request, TesIngOrdenCobranzaRepository $repo)

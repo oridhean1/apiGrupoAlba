@@ -15,6 +15,7 @@ use App\Models\Contabilidad\FormasPagoCuentasContableEntity;
 use App\Models\Contabilidad\RetencionCuentasContablesEntity;
 use App\Models\Contabilidad\TipoPrestadorCuentaContableEntity;
 use App\Models\Tesoreria\TesCuentasBancariasEntity;
+use App\Models\Tesoreria\Ingresos\TesIngRetencionEntity;
 use App\Http\Controllers\proveedor\Repository\ProveedorRepository;
 use Exception;
 use Illuminate\Support\Carbon;
@@ -431,12 +432,13 @@ class AsientoContableRepository
     /**
      * Asiento de una orden de cobranza confirmada (circuito de ingresos, README 10.2).
      *
-     * Debe: Banco de cada renglón, Retención Ganancias, Anticipos aplicados.
+     * Debe: Banco de cada renglón, cada tipo de retención (Ganancias / IIBB BA / IIBB CABA), Anticipos aplicados.
      * Haber: Deudores por lo aplicado a facturas, Anticipos por el excedente.
      * Fecha del asiento = fecha de cobro.
      *
      * $o: id_orden_cobranza, id_razon, numero, cliente, cuit, fecha_cobro,
-     *     medios [[id_cuenta_bancaria, importe, descripcion]], retencion, anticipos_aplicados,
+     *     medios [[id_cuenta_bancaria, importe, descripcion]],
+     *     retenciones [[tipo_retencion, descripcion, importe]], anticipos_aplicados,
      *     aplicado, excedente.
      */
     public function crearAsientoCobranza(array $o, $idPeriodoContable)
@@ -456,8 +458,21 @@ class AsientoContableRepository
             }
             $lineas[] = [$banco->id_detalle_plan, $m['importe'], 0, "Cobro {$m['descripcion']}", $banco->id_banco_cuenta_contable];
         }
-        if ($o['retencion'] > 0) {
-            $lineas[] = [$this->obtenerCuentaVentaByRazon($o['id_razon'], RazonCuentaContableEntity::TIPO_VENTA_RET_GANANCIAS), $o['retencion'], 0, 'Retencion Ganancias sufrida', null];
+        // Una línea por tipo de retención, cada una a su cuenta (R-00000728). La cuenta sale del
+        // catálogo completo (no del filtrado por flag): lo que ya está en la orden se contabiliza igual.
+        $cuentasRetencion = [
+            TesIngRetencionEntity::GANANCIAS => RazonCuentaContableEntity::TIPO_VENTA_RET_GANANCIAS,
+            TesIngRetencionEntity::IIBB_BA => RazonCuentaContableEntity::TIPO_VENTA_RET_IIBB_BA,
+            TesIngRetencionEntity::IIBB_CABA => RazonCuentaContableEntity::TIPO_VENTA_RET_IIBB_CABA,
+        ];
+        foreach ($o['retenciones'] as $r) {
+            if ($r['importe'] <= 0) {
+                continue;
+            }
+            if (!isset($cuentasRetencion[$r['tipo_retencion']])) {
+                throw new Exception("Tipo de retención desconocido: {$r['tipo_retencion']}.");
+            }
+            $lineas[] = [$this->obtenerCuentaVentaByRazon($o['id_razon'], $cuentasRetencion[$r['tipo_retencion']]), $r['importe'], 0, 'Retencion ' . $r['descripcion'] . ' sufrida', null];
         }
         if ($o['anticipos_aplicados'] > 0) {
             $lineas[] = [$this->obtenerCuentaVentaByRazon($o['id_razon'], RazonCuentaContableEntity::TIPO_VENTA_ANTICIPO), $o['anticipos_aplicados'], 0, 'Anticipo de cliente aplicado', null];

@@ -185,7 +185,8 @@ class TesIngOrdenCobranzaRepository
      * Crea o reemplaza un borrador. $d: id_razon, id_cliente, fecha_cobro, observaciones,
      * medios [{id_forma_pago, id_cuenta_bancaria, referencia, importe}] — cheque / eCheq sin cuenta
      *   y con banco_emisor y fecha_pago_cheque (la cuenta se elige al depositarlo),
-     * retenciones [{numero_certificado, fecha_retencion, importe}],
+     * retenciones [{tipo_retencion, numero_certificado, fecha_retencion, importe}] — tipo_retencion
+     *   de TesIngRetencionEntity::tipos(); sin tipo es GANANCIAS (frontOsv no lo manda),
      * anticipos [{id_orden_anticipo, importe}], imputaciones [{id_comprobante, importe}].
      */
     public function guardarBorrador(array $d, $id = null): TesIngOrdenCobranzaEntity
@@ -241,7 +242,7 @@ class TesIngOrdenCobranzaRepository
             foreach ($d['retenciones'] ?? [] as $r) {
                 TesIngRetencionEntity::create([
                     'id_orden_cobranza' => $idOrden,
-                    'tipo_retencion' => 'GANANCIAS',
+                    'tipo_retencion' => $this->tipoRetencion($r),
                     'numero_certificado' => $r['numero_certificado'] ?? null,
                     'fecha_retencion' => $r['fecha_retencion'] ?? null,
                     'importe' => round((float) $r['importe'], 2),
@@ -362,7 +363,7 @@ class TesIngOrdenCobranzaRepository
                     'importe' => (float) $m->importe,
                     'descripcion' => (self::FORMAS_ADMITIDAS[$m->id_forma_pago] ?? '') . ($m->referencia ? " {$m->referencia}" : ''),
                 ])->all(),
-                'retencion' => $t['retenciones'],
+                'retenciones' => $t['retenciones_por_tipo'],
                 'anticipos_aplicados' => $t['anticipos'],
                 'aplicado' => $t['aplicado'],
                 'excedente' => $t['excedente'],
@@ -532,12 +533,22 @@ class TesIngOrdenCobranzaRepository
             }
         }
 
-        $retenciones = $d['retenciones'] ?? [];
-        foreach ($retenciones as $n => $r) {
+        // Cada tipo de retención va a su cuenta (R-00000728): se pide la cuenta de cada tipo usado.
+        $tiposRetencion = TesIngRetencionEntity::tipos();
+        $tiposUsados = [];
+        foreach ($d['retenciones'] ?? [] as $n => $r) {
+            $tipo = $this->tipoRetencion($r);
+            if (!isset($tiposRetencion[$tipo])) {
+                $e[] = 'Retención ' . ($n + 1) . ': tipo de retención no admitido (' . TesIngRetencionEntity::descripcion($tipo) . ').';
+                continue;
+            }
             if ((float) ($r['importe'] ?? 0) <= 0) $e[] = 'Retención ' . ($n + 1) . ': el importe tiene que ser mayor a cero.';
+            $tiposUsados[$tipo] = true;
         }
-        if ($retenciones && !$this->tieneCuenta($orden->id_razon, RazonCuentaContableEntity::TIPO_VENTA_RET_GANANCIAS)) {
-            $e[] = 'La razón social no tiene configurada la cuenta de retención de Ganancias.';
+        foreach (array_keys($tiposUsados) as $tipo) {
+            if (!$this->tieneCuenta($orden->id_razon, $tiposRetencion[$tipo]['cuenta'])) {
+                $e[] = 'La razón social no tiene configurada la cuenta de retención de ' . $tiposRetencion[$tipo]['descripcion'] . '.';
+            }
         }
 
         $vistos = [];
@@ -583,7 +594,18 @@ class TesIngOrdenCobranzaRepository
     private function totales($idOrden): array
     {
         $medios = (float) TesIngOrdenMedioEntity::where('id_orden_cobranza', $idOrden)->sum('importe');
-        $ret = (float) TesIngRetencionEntity::where('id_orden_cobranza', $idOrden)->sum('importe');
+        $porTipo = TesIngRetencionEntity::where('id_orden_cobranza', $idOrden)
+            ->groupBy('tipo_retencion')
+            ->orderBy('tipo_retencion')
+            ->get(['tipo_retencion', DB::raw('SUM(importe) AS importe')])
+            ->map(fn($r) => [
+                'tipo_retencion' => $r->tipo_retencion,
+                'descripcion' => TesIngRetencionEntity::descripcion($r->tipo_retencion),
+                'importe' => round((float) $r->importe, 2),
+            ])
+            ->values()
+            ->all();
+        $ret = (float) array_sum(array_column($porTipo, 'importe'));
         $ant = (float) TesIngAnticipoAplicacionEntity::where('id_orden_cobranza', $idOrden)->where('anulado', 0)->sum('importe');
         $apl = (float) TesIngImputacionEntity::where('id_orden_cobranza', $idOrden)->where('anulado', 0)->sum('importe');
         $total = round($medios + $ret + $ant, 2);
@@ -591,6 +613,7 @@ class TesIngOrdenCobranzaRepository
         return [
             'acreditado' => round($medios, 2),
             'retenciones' => round($ret, 2),
+            'retenciones_por_tipo' => $porTipo,
             'anticipos' => round($ant, 2),
             'total_imputable' => $total,
             'aplicado' => round($apl, 2),
@@ -607,6 +630,13 @@ class TesIngOrdenCobranzaRepository
             throw new Exception("El período contable {$yymm} no está abierto para la razón social.");
         }
         return $periodo->id_periodo_contable;
+    }
+
+    /** Tipo de una retención cargada: sin tipo es Ganancias (lo que manda frontOsv y lo viejo). */
+    private function tipoRetencion(array $r): string
+    {
+        $tipo = strtoupper(trim((string) ($r['tipo_retencion'] ?? '')));
+        return $tipo !== '' ? $tipo : TesIngRetencionEntity::GANANCIAS;
     }
 
     private function esValor(array $m): bool

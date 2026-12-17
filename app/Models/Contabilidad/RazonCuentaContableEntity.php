@@ -26,6 +26,8 @@ class RazonCuentaContableEntity extends Model
     const TIPO_VENTA_INGRESO = 'VENTA_INGRESO';
     const TIPO_VENTA_IVA = 'VENTA_IVA';
     const TIPO_VENTA_RET_GANANCIAS = 'VENTA_RET_GANANCIAS';
+    const TIPO_VENTA_RET_IIBB_BA = 'VENTA_RET_IIBB_BA';     // R-00000728 (sólo con TES_RETENCION_IIBB_JURISDICCION)
+    const TIPO_VENTA_RET_IIBB_CABA = 'VENTA_RET_IIBB_CABA'; // varchar 20: entra justo (19)
     const TIPO_VENTA_ANTICIPO = 'VENTA_ANTICIPO';
     const TIPO_VENTA_VALORES_DEP = 'VENTA_VALORES_DEP'; // cheques / eCheq recibidos sin depositar (columna varchar 20)
 

@@ -51,7 +51,7 @@ class TesRegistroExtractoRepository
             : [];
 
         $conceptos = [];
-        foreach (ConceptosBancarios::CATALOGO as $codigo => $c) {
+        foreach (ConceptosBancarios::catalogo() as $codigo => $c) {
             if ($sentido && !ConceptosBancarios::admiteSentido($codigo, $sentido)) {
                 continue;
             }

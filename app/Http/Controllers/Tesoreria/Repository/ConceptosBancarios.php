@@ -34,9 +34,39 @@ final class ConceptosBancarios
         self::TRASPASO => ['descripcion' => 'Transferencia entre cuentas propias',  'tipo' => null,               'sentido' => 'AMBOS',  'patron' => '/MISMA\s+TITULARIDAD|CUENTAS?\s+PROPIAS?/i'],
     ];
 
+    /**
+     * Con config('tesoreria.retencion_iibb_jurisdiccion') (R-00000728, sólo Alba) la retención de
+     * IIBB se separa por jurisdicción: estos dos reemplazan a RET_IIBB, en su mismo lugar. CABA va
+     * primero porque "Ciudad Autónoma de Buenos Aires" también dice Buenos Aires. Cada patrón pide
+     * que la línea sea de IIBB y que nombre la jurisdicción; si no la nombra, no se sugiere nada.
+     */
+    public const RET_IIBB_JURISDICCION = [
+        'RET_IIBB_CABA' => ['descripcion' => 'Retención de Ingresos Brutos - CABA',         'tipo' => 'BCO_RET_IIBB_CABA', 'sentido' => 'AMBOS',
+            'patron' => '/^(?=.*(IIBB|ING\.?\s*BRUTOS|\bAGIP\b))(?=.*(\bAGIP\b|\bCABA\b|C\.\s*A\.\s*B\.\s*A|CIUDAD|CAP(ITAL)?\.?\s*FED))/i'],
+        'RET_IIBB_BA'   => ['descripcion' => 'Retención de Ingresos Brutos - Buenos Aires', 'tipo' => 'BCO_RET_IIBB_BA',   'sentido' => 'AMBOS',
+            'patron' => '/^(?=.*(IIBB|ING\.?\s*BRUTOS|\bARBA\b))(?=.*(\bARBA\b|BUENOS\s*AIRES|\bBS\.?\s*AS\b|\bPBA\b|PROV(INCIA)?\.?\s*(DE\s*)?B(S|UENOS)\b))/i'],
+    ];
+
+    /** Catálogo vigente: CATALOGO, con RET_IIBB separado por jurisdicción si el flag está prendido. */
+    public static function catalogo(): array
+    {
+        if (!config('tesoreria.retencion_iibb_jurisdiccion')) {
+            return self::CATALOGO;
+        }
+        $catalogo = [];
+        foreach (self::CATALOGO as $codigo => $c) {
+            if ($codigo === 'RET_IIBB') {
+                $catalogo += self::RET_IIBB_JURISDICCION;
+                continue;
+            }
+            $catalogo[$codigo] = $c;
+        }
+        return $catalogo;
+    }
+
     public static function existe(string $codigo): bool
     {
-        return isset(self::CATALOGO[$codigo]);
+        return isset(self::catalogo()[$codigo]);
     }
 
     public static function get(string $codigo): array
@@ -44,7 +74,7 @@ final class ConceptosBancarios
         if (!self::existe($codigo)) {
             throw new \Exception("Concepto bancario desconocido: {$codigo}.");
         }
-        return self::CATALOGO[$codigo] + ['codigo' => $codigo];
+        return self::catalogo()[$codigo] + ['codigo' => $codigo];
     }
 
     /** Concepto sugerido para el texto del extracto y el sentido (EGRESO/INGRESO), o null. */
@@ -54,7 +84,7 @@ final class ConceptosBancarios
         if (trim($texto) === '') {
             return null;
         }
-        foreach (self::CATALOGO as $codigo => $c) {
+        foreach (self::catalogo() as $codigo => $c) {
             if (($c['sentido'] === 'AMBOS' || $c['sentido'] === $sentido) && preg_match($c['patron'], $texto)) {
                 return $codigo;
             }
