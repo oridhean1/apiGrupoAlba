@@ -257,6 +257,15 @@ class TesAnulacionPagoRepository
         $abono->id_estado_instrumento = TesInstrumentoPagoRepository::ANULADO;
         $abono->motivo_rechazo = $motivo;
         $abono->fecha_rechazo = $this->fechaActual;
+
+        // Libera el número de eCheq (T-00001481): `numero_echeq` tiene índice UNIQUE y la validación
+        // lo busca en todos los pagos, así que un pago anulado lo seguía bloqueando y no se podía
+        // cargar en el pago que sí le correspondía. El número queda en `num_cheque` como historia.
+        if (!is_null($abono->numero_echeq)) {
+            $abono->num_cheque = $abono->num_cheque ?: $abono->numero_echeq;
+            $abono->numero_echeq = null;
+        }
+
         $abono->save();
 
         $idFecha = $abono->id_fecha_probable;
