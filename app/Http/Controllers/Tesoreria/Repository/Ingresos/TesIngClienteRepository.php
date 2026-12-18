@@ -143,10 +143,11 @@ class TesIngClienteRepository
             $esNc = $c->clase === 'NC';
             // NC repartida entre varias facturas al importarla (R-00000712): todas, con su importe.
             $imputadas = $esNc ? ($imputadasAlImportar[$c->id_comprobante] ?? collect()) : collect();
+            // Con la clase (FC/ND): una NC puede aplicar a una ND con el mismo número que una FC (R-00000735).
             $aplicaA = $imputadas->count() > 1
-                ? 'Aplica a ' . $imputadas->map(fn($i) => $nro($i->punto_venta, $i->numero) . ' (' . number_format((float) $i->importe, 2, ',', '.') . ')')->implode(', ')
+                ? 'Aplica a ' . $imputadas->map(fn($i) => "{$i->clase} {$nro($i->punto_venta, $i->numero)}" . ' (' . number_format((float) $i->importe, 2, ',', '.') . ')')->implode(', ')
                 : ($c->id_comprobante_asociado
-                    ? 'Aplica a ' . optional($comprobantes->firstWhere('id_comprobante', $c->id_comprobante_asociado), fn($f) => $nro($f->punto_venta, $f->numero))
+                    ? 'Aplica a ' . optional($comprobantes->firstWhere('id_comprobante', $c->id_comprobante_asociado), fn($f) => "{$f->clase} {$nro($f->punto_venta, $f->numero)}")
                     : '');
             $movs[] = [
                 'fecha' => $c->fecha_emision,
@@ -245,11 +246,12 @@ class TesIngClienteRepository
         return DB::table('tb_tes_ing_imputacion as i')
             ->join('tb_tes_ing_comprobante as nc', 'nc.id_comprobante', '=', 'i.id_comprobante_nc')
             ->join('tb_tes_ing_comprobante as f', 'f.id_comprobante', '=', 'i.id_comprobante')
+            ->join('tb_tes_ing_tipo_comprobante as t', 't.id_tipo_comprobante', '=', 'f.id_tipo_comprobante')
             ->where('nc.id_razon', $idRazon)->where('nc.id_cliente', $idCliente)
             ->where('i.anulado', 0)
             ->whereColumn('i.fecha_registra', 'nc.fecha_registra')
             ->orderBy('i.id_imputacion')
-            ->get(['i.id_comprobante_nc', 'i.importe', 'f.punto_venta', 'f.numero'])
+            ->get(['i.id_comprobante_nc', 'i.importe', 't.clase', 'f.punto_venta', 'f.numero'])
             ->groupBy('id_comprobante_nc');
     }
 
