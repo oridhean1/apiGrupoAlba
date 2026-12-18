@@ -302,7 +302,10 @@ class TesRegistroExtractoRepository
                     ->from('tb_tes_movimiento_cuenta_bancaria as an')
                     ->whereColumn('an.id_cuenta_bancaria', 'tb_tes_movimiento_cuenta_bancaria.id_cuenta_bancaria')
                     ->whereColumn('an.id_movimiento', '>', 'tb_tes_movimiento_cuenta_bancaria.id_movimiento')
-                    ->whereRaw("an.descripcion = CONCAT('ANULACION ', tb_tes_movimiento_cuenta_bancaria.descripcion)");
+                    // Mismo texto con "ANULACION " adelante, o (cobranzas) la anulación del mismo medio
+                    // de cobro, cuyo texto no repite el del cobro. (2026-12-18)
+                    ->whereRaw("(an.descripcion = CONCAT('ANULACION ', tb_tes_movimiento_cuenta_bancaria.descripcion)"
+                        . " OR (an.id_orden_medio = tb_tes_movimiento_cuenta_bancaria.id_orden_medio AND an.descripcion LIKE 'ANULACION %'))");
             });
     }
 

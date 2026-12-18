@@ -641,7 +641,9 @@ class TesInstrumentoPagoRepository
             $abono->id_pago,
             null,
             'OPA',
-            \Carbon\Carbon::parse($fechaAcreditacion)->toDateString()
+            \Carbon\Carbon::parse($fechaAcreditacion)->toDateString(),
+            null,
+            $abono->id_pago_parcial
         );
     }
 
@@ -742,7 +744,10 @@ class TesInstrumentoPagoRepository
                 'INGRESO',
                 $abono->id_pago,
                 null,
-                'OPA'
+                'OPA',
+                null,
+                null,
+                $abono->id_pago_parcial
             );
         }
     }

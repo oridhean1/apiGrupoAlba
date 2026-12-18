@@ -12,6 +12,10 @@ use Illuminate\Support\Facades\DB;
  * operaciones manuales y registros desde el extracto; esta pantalla los muestra todos, estén o no
  * en un extracto importado.
  *
+ * Cada fila es lo que informa el banco: una transferencia, un eCheq acreditado, un medio de cobro
+ * (retesteo 16/12). Las ANULACIONES de cobranza no se listan: son la reversión interna de una orden
+ * de cobranza, no un movimiento del banco (el cobro original sí aparece, como ANULADO).
+ *
  * Estado de cada movimiento:
  *  - ANULADO: el propio movimiento de ANULACION o uno que tiene su ANULACION posterior;
  *  - CONCILIADO: tiene al menos un matcheo aprobado (una o varias líneas del extracto) o se
@@ -39,7 +43,8 @@ class TesConciliacionMovimientosRepository
         $t = 'tb_tes_movimiento_cuenta_bancaria';
         $anulado = "({$t}.descripcion LIKE 'ANULACION %' OR EXISTS (SELECT 1 FROM {$t} an"
             . " WHERE an.id_cuenta_bancaria = {$t}.id_cuenta_bancaria AND an.id_movimiento > {$t}.id_movimiento"
-            . " AND an.descripcion = CONCAT('ANULACION ', {$t}.descripcion)))";
+            . " AND (an.descripcion = CONCAT('ANULACION ', {$t}.descripcion)"
+            . " OR (an.id_orden_medio = {$t}.id_orden_medio AND an.descripcion LIKE 'ANULACION %'))))";
         $conciliado = "({$t}.conciliado_sin_extracto = 1 OR EXISTS (SELECT 1 FROM tb_tes_conciliacion_matcheo cm"
             . " WHERE cm.id_movimiento_interno = {$t}.id_movimiento AND cm.estado = 1))";
 
@@ -48,6 +53,7 @@ class TesConciliacionMovimientosRepository
             ->selectRaw("CASE WHEN {$anulado} THEN 'ANULADO' WHEN {$conciliado} THEN 'CONCILIADO' ELSE 'PENDIENTE' END AS estado_conciliacion")
             ->join('tb_tes_cuentas_bancarias as cb', 'cb.id_cuenta_bancaria', '=', "{$t}.id_cuenta_bancaria")
             ->where('cb.id_razon', $f['id_razon'])
+            ->whereRaw("NOT ({$t}.id_orden_medio IS NOT NULL AND COALESCE({$t}.descripcion, '') LIKE 'ANULACION %')")
             ->when(!empty($f['id_cuenta_bancaria']), fn($q) => $q->where("{$t}.id_cuenta_bancaria", $f['id_cuenta_bancaria']))
             ->where(DB::raw("DATE({$t}.fecha_movimiento)"), '>=', $f['desde'])
             ->where(DB::raw("DATE({$t}.fecha_movimiento)"), '<=', $f['hasta'])
@@ -58,7 +64,9 @@ class TesConciliacionMovimientosRepository
                 'cuenta.entidadBancaria',
                 'pago.opa.proveedor',
                 'pago.opa.prestador',
+                'abono.formaPago',
                 'medio.orden.cliente',
+                'medio.formaPago',
                 'operacion',
                 'usuarioConciliacion',
                 'matcheos' => fn($q) => $q->where('estado', 1)->with(['extracto', 'usuarioAprobador']),
@@ -166,6 +174,11 @@ class TesConciliacionMovimientosRepository
         $opa = $m->pago?->opa;
         $orden = $m->medio?->orden;
 
+        // Medio con el que lo informa el banco (transferencia, eCheq...). Los movimientos de pago
+        // anteriores al 2026-12-18 no guardan el abono (podían sumar varias transferencias).
+        $medio = $m->abono?->formaPago?->tipo_pago ?? $m->medio?->formaPago?->tipo_pago;
+        $referenciaMedio = $m->abono?->numero_echeq ?: $m->medio?->referencia;
+
         if ($m->id_pago) {
             $origen = $opa ? 'ORDEN_PAGO' : 'PAGO';
             $numero = $opa?->num_orden_pago ?? $m->pago?->num_pago;
@@ -199,6 +212,8 @@ class TesConciliacionMovimientosRepository
             'cuenta' => $m->cuenta?->nombre_cuenta,
             'banco' => $m->cuenta?->entidadBancaria?->descripcion_banco,
             'origen' => $origen,
+            'medio' => $medio,
+            'referencia_medio' => $referenciaMedio,
             'numero' => $numero,
             'contraparte' => $contraparte?->razon_social,
             'contraparte_cuit' => $contraparte?->cuit,

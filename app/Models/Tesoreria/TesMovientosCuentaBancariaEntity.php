@@ -20,6 +20,8 @@ class TesMovientosCuentaBancariaEntity extends Model
         'monto',
         'tipo_movimiento',
         'id_pago',
+        // Abono (transferencia / eCheq) que originó el movimiento: uno por cada uno (R-00000722 p.8)
+        'id_pago_parcial',
         'descripcion',
         'id_operacion',
         'id_orden_medio',
@@ -46,6 +48,11 @@ class TesMovientosCuentaBancariaEntity extends Model
     {
         return $query->where($this->getTable() . '.conciliado_sin_extracto', 0)
             ->whereDoesntHave('matcheos', fn($m) => $m->where('estado', 1));
+    }
+
+    public function abono()
+    {
+        return $this->belongsTo(TesPagosParciales::class, 'id_pago_parcial', 'id_pago_parcial');
     }
 
     public function usuarioConciliacion()

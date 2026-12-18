@@ -258,7 +258,11 @@ class TesConciliacionMatchingRepository
             app(TestOrdenPagoRepository::class)
         );
 
+        // El débito de ESTE eCheq (id_pago_parcial, desde 2026-12-18); los viejos no lo tienen y se
+        // ubican por pago + cuenta + importe.
         $mov = TesMovientosCuentaBancariaEntity::where('id_pago', $abono->id_pago)
+            ->where(fn($q) => $q->where('id_pago_parcial', $abono->id_pago_parcial)->orWhereNull('id_pago_parcial'))
+            ->orderByRaw('id_pago_parcial IS NULL')
             ->where('id_cuenta_bancaria', $abono->id_cuenta_bancaria)
             ->where('tipo_movimiento', 'EGRESO')
             ->whereRaw('ABS(monto - ?) < 0.01', [(float) $abono->monto_pago])
