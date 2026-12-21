@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Tesoreria\Repository;
 
+use App\Http\Controllers\Utils\RazonesInactivas;
 use App\Models\Tesoreria\TesCuentasBancariasEntity;
 use App\Models\Tesoreria\TesOrdenPagoEntity;
 use App\Models\Tesoreria\TesPagoEntity;
@@ -1479,6 +1480,8 @@ class TesInstrumentoPagoRepository
      */
     private function filtrarPorOpaYRazon($query, $numeroOpa, $idRazon, string $colNumOpa, string $colIdOrdenPago): void
     {
+        RazonesInactivas::filtrarPorOpa($query, $colIdOrdenPago);
+
         if (!empty($numeroOpa)) {
             // Formato viejo y nuevo (OPA-AAAAMMDD-consecutivo), o solo la fecha: ver NumeroOpa.
             NumeroOpa::filtrar($query, $numeroOpa, $colNumOpa);

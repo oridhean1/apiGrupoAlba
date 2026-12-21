@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Tesoreria\Repository;
 
+use App\Http\Controllers\Utils\RazonesInactivas;
 use App\Models\Tesoreria\TesFechaProbablePagoEntity;
 use App\Http\Controllers\Tesoreria\Repository\TesInstrumentoPagoRepository;
 use App\Models\Tesoreria\TestChequesEntity;
@@ -190,6 +191,7 @@ class TesPagosRepository
         $tipoFactura = $params->tipo === 'PROVEEDOR' ? 'PROVEEDOR' : 'PRESTADOR';
 
         $jquery->where('tipo_factura', $tipoFactura);
+        RazonesInactivas::filtrarPorOpa($jquery, 'tb_tes_pago.id_orden_pago');
 
         // Por nombre o por CUIT (antes solo nombre: el CUIT no encontraba nada). (2026-10-06)
         if (!empty($params->beneficiario)) {

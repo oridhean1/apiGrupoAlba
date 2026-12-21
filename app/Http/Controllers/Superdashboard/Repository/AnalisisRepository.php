@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Superdashboard\Repository;
 
+use App\Http\Controllers\Utils\RazonesInactivas;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 
@@ -100,6 +101,7 @@ class AnalisisRepository
     {
         $facturas = DB::table('tb_facturacion_datos as f')
             ->where('f.estado', '<>', FinanzasRepository::FACTURA_ANULADA)
+            ->whereRaw(RazonesInactivas::condicion('f.id_locatorio'))
             ->whereBetween('f.fecha_registra', [$desde, $hasta])
             ->select([DB::raw('DATE(f.fecha_registra) as dia'), DB::raw(self::rubroFactura() . ' as rubro'), 'f.total_neto']);
 
@@ -113,6 +115,7 @@ class AnalisisRepository
     {
         $t = DB::table('tb_facturacion_datos')
             ->where('estado', '<>', FinanzasRepository::FACTURA_ANULADA)
+            ->whereRaw(RazonesInactivas::condicion('tb_facturacion_datos.id_locatorio'))
             ->where('fecha_registra', $fecha)
             ->selectRaw('COUNT(*) c, SUM(total_neto) m')
             ->first();

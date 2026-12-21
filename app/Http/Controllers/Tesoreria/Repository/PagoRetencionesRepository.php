@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Tesoreria\Repository;
 
+use App\Http\Controllers\Utils\RazonesInactivas;
 use App\Models\Tesoreria\PagoRetencionesEntity;
 use App\Models\Tesoreria\TesPagoEntity;
 use App\Models\Contabilidad\RetencionReglasEntity;
@@ -313,6 +314,11 @@ class PagoRetencionesRepository
                     $sql->where('cuit', 'LIKE', "%{$params->cuit}%");
                 });
             });
+        }
+
+        if (RazonesInactivas::ids()) {
+            $query->whereRaw('EXISTS (SELECT 1 FROM tb_tes_pago rzp WHERE rzp.id_pago = tb_tes_pago_retencion.id_pago AND '
+                . RazonesInactivas::condicionPorOpa('rzp.id_orden_pago') . ')');
         }
 
         $query->orderByDesc('fecha_registra');

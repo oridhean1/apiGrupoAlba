@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\facturacion\repository;
 
+use App\Http\Controllers\Utils\RazonesInactivas;
 use App\Models\facturacion\FacturacionDetalleComprobantesEntity;
 use App\Models\Tesoreria\TesPagoEntity;
 use Illuminate\Support\Facades\DB;
@@ -191,6 +192,8 @@ class FacturasPrestadoresRepository
         if (!is_null($params->estado_pago) && $params->estado_pago != '') {
             $query->where('estado_pago', $params->estado_pago);
         }
+
+        RazonesInactivas::filtrar($query, 'id_razon');
 
         $query->orderByDesc('id_factura');
         $facturas = $query->get();

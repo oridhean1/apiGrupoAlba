@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Tesoreria\Repository;
 
+use App\Http\Controllers\Utils\RazonesInactivas;
 use App\Models\Tesoreria\TesCuentasBancariasEntity;
 use App\Models\Tesoreria\TesMovientosCuentaBancariaEntity;
 use Illuminate\Support\Facades\DB;
@@ -21,6 +22,7 @@ class TesCuentasFiltrosRepository
             'tipoCuenta', 'entidadBancaria', 'tipoMoneda', 'razonSocial',
             'cuentaContableBanco', 'cuentaContableEcheq',
         ])
+            ->whereRaw(RazonesInactivas::condicion('tb_tes_cuentas_bancarias.id_razon'))
             ->when($idRazon, fn($q) => $q->where('id_razon', $idRazon))
             ->when($banco, fn($q) => $q->where('id_entidad_bancaria', $banco))
             ->orderByDesc('id_cuenta_bancaria')
@@ -83,6 +85,7 @@ class TesCuentasFiltrosRepository
                 ->sinConciliar()
             : TesMovientosCuentaBancariaEntity::query();
         return $base->with(['cuenta'])
+            ->whereRaw(RazonesInactivas::condicionPorCuenta('tb_tes_movimiento_cuenta_bancaria.id_cuenta_bancaria'))
             ->when(!empty($desde), fn($q) => $q->where(DB::raw('DATE(fecha_movimiento)'), '>=', $desde))
             ->when(!empty($hasta), fn($q) => $q->where(DB::raw('DATE(fecha_movimiento)'), '<=', $hasta))
             ->orderByDesc('fecha_movimiento')

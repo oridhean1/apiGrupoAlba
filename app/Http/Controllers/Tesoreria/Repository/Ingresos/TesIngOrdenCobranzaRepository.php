@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Tesoreria\Repository\Ingresos;
 
+use App\Http\Controllers\Utils\RazonesInactivas;
 use App\Http\Controllers\Contabilidad\Repository\AsientoContableRepository;
 use App\Http\Controllers\Contabilidad\Repository\PeriodosContablesRepository;
 use App\Http\Controllers\Tesoreria\Repository\TesConciliacionMatchingRepository;
@@ -133,6 +134,7 @@ class TesIngOrdenCobranzaRepository
             ->join('tb_tes_ing_cliente as cl', 'cl.id_cliente', '=', 'o.id_cliente')
             ->join('tb_razones_sociales as r', 'r.id_razon', '=', 'o.id_razon')
             ->join('tb_tes_ing_estado_orden_cobranza as e', 'e.id_estado', '=', 'o.id_estado')
+            ->whereRaw(RazonesInactivas::condicion('o.id_razon'))
             ->when($f['id_razon'] ?? null, fn($q, $v) => $q->where('o.id_razon', $v))
             ->when($f['id_cliente'] ?? null, fn($q, $v) => $q->where('o.id_cliente', $v))
             ->when($f['id_estado'] ?? null, fn($q, $v) => $q->where('o.id_estado', $v))
@@ -658,6 +660,7 @@ class TesIngOrdenCobranzaRepository
             ->leftJoin('tb_tes_cuentas_bancarias as cd', 'cd.id_cuenta_bancaria', '=', 'm.id_cuenta_deposito')
             ->whereIn('m.id_forma_pago', self::FORMAS_VALOR)
             ->whereIn('o.id_estado', self::ESTADOS_EFECTIVOS)
+            ->whereRaw(RazonesInactivas::condicion('o.id_razon'))
             ->when(!empty($f['id_razon']), fn($q) => $q->where('o.id_razon', $f['id_razon']))
             ->when($estado === 'pendientes', fn($q) => $q->whereNull('m.id_asiento_deposito'))
             ->when($estado === 'depositados', fn($q) => $q->whereNotNull('m.id_asiento_deposito'))

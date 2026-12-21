@@ -393,12 +393,13 @@ class TesIngComprobanteRepository
 
     /**
      * NC (obligatoria) y ND (opcional): la factura asociada tiene que ser del mismo cliente, razón y
-     * letra, con o sin saldo. Si la NC supera el saldo (descontando otras NC del archivo a la misma),
-     * el excedente queda como saldo a favor en la NC.
+     * letra, con o sin saldo. La NC también puede aplicar a una ND (R-00000735); la ND, sólo a una
+     * factura. Si la NC supera el saldo (descontando otras NC del archivo a la misma), el excedente
+     * queda como saldo a favor en la NC.
      */
     private function resolverAsociaciones(array $filas, $idRazon, array $asociaciones): array
     {
-        $facturasDelArchivo = array_filter($filas, fn($f) => $f['clase'] === 'FC' && empty($f['errores']));
+        $comprobantesDelArchivo = array_filter($filas, fn($f) => in_array($f['clase'], ['FC', 'ND']) && empty($f['errores']));
         $saldoUsado = [];
 
         foreach ($filas as &$f) {
@@ -410,29 +411,31 @@ class TesIngComprobanteRepository
                 continue;
             }
 
+            $clases = $f['clase'] === 'NC' ? ['FC', 'ND'] : ['FC'];
+
             $enBase = TesIngComprobanteEntity::query()
                 ->join('tb_tes_ing_tipo_comprobante as t', 't.id_tipo_comprobante', '=', 'tb_tes_ing_comprobante.id_tipo_comprobante')
                 ->where('tb_tes_ing_comprobante.id_razon', $idRazon)
                 ->where('tb_tes_ing_comprobante.id_cliente', $f['id_cliente'] ?? 0)
-                ->where('t.clase', 'FC')
+                ->whereIn('t.clase', $clases)
                 ->where('t.letra', $f['letra'])
                 ->where('tb_tes_ing_comprobante.anulado', 0)
                 // también las ya cobradas: la NC puede aplicar a una factura sin saldo
                 ->orderByDesc('tb_tes_ing_comprobante.saldo')
                 ->orderBy('fecha_emision')
-                ->get(['id_comprobante', 'punto_venta', 'numero', 'fecha_emision', 'importe_total', 'saldo']);
+                ->get(['id_comprobante', 't.clase', 'punto_venta', 'numero', 'fecha_emision', 'importe_total', 'saldo']);
 
             foreach ($enBase as $c) {
                 $f['candidatas'][] = [
                     'ref' => (string) $c->id_comprobante,
-                    'descripcion' => sprintf('FC %s %05d-%08d', $f['letra'], $c->punto_venta, $c->numero),
+                    'descripcion' => sprintf('%s %s %05d-%08d', $c->clase, $f['letra'], $c->punto_venta, $c->numero),
                     'fecha_emision' => $c->fecha_emision,
                     'importe_total' => (float) $c->importe_total,
                     'saldo' => (float) $c->saldo,
                 ];
             }
-            foreach ($facturasDelArchivo as $fc) {
-                if ($fc['cuit_receptor'] === $f['cuit_receptor'] && $fc['letra'] === $f['letra']) {
+            foreach ($comprobantesDelArchivo as $fc) {
+                if (in_array($fc['clase'], $clases) && $fc['cuit_receptor'] === $f['cuit_receptor'] && $fc['letra'] === $f['letra']) {
                     $f['candidatas'][] = [
                         'ref' => 'fila:' . $fc['fila'],
                         'descripcion' => $fc['descripcion'] . " (fila {$fc['fila']} de este archivo)",
@@ -487,14 +490,14 @@ class TesIngComprobanteRepository
 
         if (empty($lineas)) {
             $f['errores'][] = empty($f['candidatas'])
-                ? 'NC sin factura a la que aplicar: el cliente no tiene facturas con saldo de la misma letra.'
-                : 'Elegir la factura a la que aplica la NC.';
+                ? 'NC sin comprobante al que aplicar: el cliente no tiene facturas ni notas de débito de la misma letra.'
+                : 'Elegir la factura o nota de débito a la que aplica la NC.';
             return;
         }
 
         $refs = array_map(fn($l) => (string) $l['ref'], $lineas);
         if (count($refs) !== count(array_unique($refs))) {
-            $f['errores'][] = 'La misma factura está elegida más de una vez.';
+            $f['errores'][] = 'El mismo comprobante está elegido más de una vez.';
             return;
         }
 
@@ -505,7 +508,7 @@ class TesIngComprobanteRepository
             $ref = (string) $l['ref'];
             $elegida = collect($f['candidatas'])->firstWhere('ref', $ref);
             if (!$elegida) {
-                $errores[] = 'La factura elegida no es del mismo cliente, razón social y letra.';
+                $errores[] = 'El comprobante elegido no es del mismo cliente, razón social y letra.';
                 continue;
             }
 

@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Tesoreria\Repository;
 
+use App\Http\Controllers\Utils\RazonesInactivas;
 use App\Models\facturacion\FacturacionDatosEntity;
 use App\Models\Tesoreria\TesFacturasOpaEntity;
 use App\Models\Tesoreria\TesOrdenPagoEntity;
@@ -287,6 +288,8 @@ class FacturasOpaRepository
 
         $query = DB::table('tb_facturacion_datos as f')
             ->leftJoin('tb_razones_sociales as rs', 'rs.id_razon', '=', 'f.id_locatorio');
+
+        RazonesInactivas::filtrar($query, 'f.id_locatorio');
 
         if ($esProveedor) {
             // `id_tipo_factura == 16` es la señal canónica de proveedor, no "tiene id_proveedor":

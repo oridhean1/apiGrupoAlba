@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Contabilidad\Repository;
 
+use App\Http\Controllers\Utils\RazonesInactivas;
 use App\Http\Controllers\Prestadores\repository\PrestadorRepository;
 use App\Models\Contabilidad\AsientosContablesEntity;
 use App\Models\Contabilidad\BancoCuentasContableEntity;
@@ -115,7 +116,8 @@ class AsientoContableRepository
 
     public function findByListar($params)
     {
-        $query = AsientosContablesEntity::with(['tipo']);
+        $query = AsientosContablesEntity::with(['tipo'])
+            ->whereRaw(RazonesInactivas::condicion('tb_cont_asientos_contables.id_razon'));
 
         if (!is_null($params->id_razon ?? null) && !empty($params->id_razon)) {
             $query->where('id_razon', $params->id_razon);

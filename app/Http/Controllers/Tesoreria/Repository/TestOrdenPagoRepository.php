@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Tesoreria\Repository;
 
+use App\Http\Controllers\Utils\RazonesInactivas;
 use App\Models\facturacion\FacturacionDatosEntity;
 use App\Models\Tesoreria\TesEstadoOrdenPagoEntity;
 use App\Models\Tesoreria\TesFacturasOpaEntity;
@@ -297,6 +298,8 @@ class TestOrdenPagoRepository
             // Formato viejo y nuevo (OPA-AAAAMMDD-consecutivo), o solo la fecha: ver NumeroOpa.
             NumeroOpa::filtrar($query, $params->num_orden_pago);
         }
+
+        RazonesInactivas::filtrarOpa($query, 'tb_tes_orden_pago');
 
         return $query
             //->leftJoin('tb_prestador as p', 'p.cod_prestador', '=', 'tb_tes_orden_pago.id_prestador')
@@ -2275,6 +2278,9 @@ class TestOrdenPagoRepository
                     ->orWhere('o.num_orden_pago', 'LIKE', "%{$txt}%");
             });
         }
+
+        // Lo que no se ve en el listado tampoco se anula en bloque (anularOpasAutomaticas usa esta consulta).
+        RazonesInactivas::filtrarOpa($query, 'o');
 
         return $query;
     }

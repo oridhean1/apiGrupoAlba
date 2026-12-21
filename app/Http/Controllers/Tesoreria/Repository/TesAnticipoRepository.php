@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Tesoreria\Repository;
 
+use App\Http\Controllers\Utils\RazonesInactivas;
 use App\Http\Controllers\Tesoreria\Repository\FacturasOpaRepository;
 use App\Models\Tesoreria\TesOrdenPagoDetalleEntity;
 use App\Models\Tesoreria\TesOrdenPagoEntity;
@@ -467,6 +468,7 @@ class TesAnticipoRepository
         $query = TesOrdenPagoEntity::where('tipo_opa', self::TIPO_ANTICIPO)
             ->where('id_estado_orden_pago', '!=', TestOrdenPagoRepository::ESTADO_OPA_RECHAZADO)
             ->with(['prestador', 'proveedor', 'estado']);
+        RazonesInactivas::filtrarOpa($query, 'tb_tes_orden_pago');
 
         if ($tipoBeneficiario === 'PRESTADOR') {
             $query->whereNotNull('id_prestador');

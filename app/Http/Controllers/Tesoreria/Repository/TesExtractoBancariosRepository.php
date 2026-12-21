@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Tesoreria\Repository;
 
+use App\Http\Controllers\Utils\RazonesInactivas;
 use App\Models\Tesoreria\TesConciliacionMatcheoEntity;
 use App\Models\Tesoreria\TesEntidadesBancariasEntity;
 use App\Models\Tesoreria\TesExtractosBancariosEntity;
@@ -27,6 +28,8 @@ class TesExtractoBancariosRepository
             // Fechas opcionales: vacías = sin límite (con BETWEEN '' AND '' no traía nada).
             ->when($desde, fn ($q) => $q->whereDate('fecha', '>=', $desde))
             ->when($hasta, fn ($q) => $q->whereDate('fecha', '<=', $hasta))
+            ->whereRaw(RazonesInactivas::condicion('tb_tes_extracto_bancarios.id_razon'))
+            ->whereRaw(RazonesInactivas::condicionPorCuenta('tb_tes_extracto_bancarios.id_cuenta_bancaria'))
             ->when($idRazon, fn ($q) => $q->where('id_razon', $idRazon))
             ->when($idEntidadBancaria, fn ($q) => $this->filtrarPorBanco($q, $idEntidadBancaria))
             ->when($estado, fn ($q) => $q->where('estado_conciliacion', $estado))

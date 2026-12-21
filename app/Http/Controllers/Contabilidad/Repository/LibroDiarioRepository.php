@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Contabilidad\Repository;
 
+use App\Http\Controllers\Utils\RazonesInactivas;
 use App\Models\Contabilidad\AsientosContablesEntity;
 use App\Models\Contabilidad\DetalleAsientosContablesEntity;
 use App\Models\Contabilidad\PeriodosContablesEntity;
@@ -12,7 +13,8 @@ class LibroDiarioRepository
     public function findListDetalleResumenDiario($filters)
     {
         $query = AsientosContablesEntity::with(['detalle', 'detalle.planCuenta', 'periodoContable'])
-            ->whereIn('vigente', ['ACTIVO', 'CONTRAASIENTO']);
+            ->whereIn('vigente', ['ACTIVO', 'CONTRAASIENTO'])
+            ->whereRaw(RazonesInactivas::condicion('tb_cont_asientos_contables.id_razon'));
 
         // Filtro por razón social
         if (isset($filters->id_razon) && !empty($filters->id_razon)) {
@@ -56,7 +58,8 @@ class LibroDiarioRepository
 
     public function getTotalCount($filters)
     {
-        $query = AsientosContablesEntity::whereIn('vigente', ['ACTIVO', 'CONTRAASIENTO']);
+        $query = AsientosContablesEntity::whereIn('vigente', ['ACTIVO', 'CONTRAASIENTO'])
+            ->whereRaw(RazonesInactivas::condicion('tb_cont_asientos_contables.id_razon'));
 
         // Si vienen las fechas, aplicamos el filtro de rango
         if (isset($filters->desde) && isset($filters->hasta) && !empty($filters->desde) && !empty($filters->hasta)) {

@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Tesoreria\Repository;
 
+use App\Http\Controllers\Utils\RazonesInactivas;
 use App\Models\facturacion\FacturacionDatosEntity;
 use App\Models\Prestadores\PrestadorEntity;
 use App\Models\proveedor\MatrizProveedoresEntity;
@@ -46,6 +47,7 @@ class SaldosRepository
             ])
             ->where('f.id_estado_pago', '!=', 3) // No pagadas
             ->whereNotNull('f.id_proveedor')
+            ->whereRaw(RazonesInactivas::condicion('f.id_locatorio'))
             ->groupBy('p.cod_proveedor', 'p.cuit', 'p.razon_social');
 
         // Query para prestadores con deudas
@@ -63,6 +65,7 @@ class SaldosRepository
             ])
             ->where('f.id_estado_pago', '!=', 3) // No pagadas
             ->whereNotNull('f.id_prestador')
+            ->whereRaw(RazonesInactivas::condicion('f.id_locatorio'))
             ->groupBy('pr.cod_prestador', 'pr.cuit', 'pr.razon_social');
 
         // Aplicar filtros si existen
@@ -126,7 +129,8 @@ class SaldosRepository
                 'tc.descripcion as tipo_comprobante',
                 DB::raw('DATEDIFF(CURRENT_DATE, f.fecha_vencimiento) as dias_vencimiento')
             ])
-            ->where('f.id_estado_pago', '!=', 3); // No pagadas
+            ->where('f.id_estado_pago', '!=', 3) // No pagadas
+            ->whereRaw(RazonesInactivas::condicion('f.id_locatorio'));
 
         if (strtoupper($tipo) === 'PROVEEDOR') {
             $query->where('f.id_proveedor', $id);
@@ -154,7 +158,7 @@ class SaldosRepository
                 SUM(f.total_neto) as total_deuda
             FROM tb_facturacion_datos f
             JOIN tb_provedores_discapacidad p ON f.id_proveedor = p.cod_provedor
-            WHERE f.id_estado_pago != 3
+            WHERE f.id_estado_pago != 3 AND " . RazonesInactivas::condicion('f.id_locatorio') . "
             
             UNION ALL
             
@@ -165,7 +169,7 @@ class SaldosRepository
                 SUM(f.total_neto) as total_deuda
             FROM tb_facturacion_datos f
             JOIN tb_prestador pr ON f.id_prestador = pr.cod_prestador
-            WHERE f.id_estado_pago != 3
+            WHERE f.id_estado_pago != 3 AND " . RazonesInactivas::condicion('f.id_locatorio') . "
         ");
 
         return $resumen;

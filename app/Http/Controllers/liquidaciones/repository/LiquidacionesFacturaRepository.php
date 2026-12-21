@@ -4,6 +4,7 @@ namespace App\Http\Controllers\liquidaciones\repository;
 
 use App\Http\Controllers\liquidaciones\dto\FacturaLiquidacionCabeceraDto;
 use App\Http\Controllers\liquidaciones\dto\LiquidacionesFacturaDto;
+use App\Http\Controllers\Utils\RazonesInactivas;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 
@@ -52,6 +53,8 @@ class LiquidacionesFacturaRepository
                     ->orWhere('prestador_fantasia', 'like', "%$params->cuit_prestador%");
             });
         }
+
+        RazonesInactivas::filtrar($query, 'id_locatorio');
 
         $data = $query
             ->orderByDesc('fecha_registra_factura')
@@ -142,6 +145,8 @@ class LiquidacionesFacturaRepository
                 $wherePadron .= " AND fd.tipo_hospital = '" . $params->tipo_hospital . "'";
             }
         }
+
+        RazonesInactivas::filtrar($query, 'vw_liquidacion_factura_unica.id_locatorio');
 
         $facturas = $query->distinct()->pluck('vw_liquidacion_factura_unica.id_factura')->toArray();
 
