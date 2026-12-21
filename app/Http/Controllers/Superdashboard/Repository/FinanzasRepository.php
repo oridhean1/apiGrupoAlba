@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Superdashboard\Repository;
 
+use App\Http\Controllers\Utils\RazonesInactivas;
 use Carbon\Carbon;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
@@ -148,6 +149,7 @@ class FinanzasRepository
     {
         $q = DB::table('tb_tes_movimiento_cuenta_bancaria as m')
             ->where('m.tipo_movimiento', 'EGRESO')
+            ->whereRaw(RazonesInactivas::condicionPorCuenta('m.id_cuenta_bancaria'))
             ->whereBetween('m.fecha_movimiento', [$desde . ' 00:00:00', $hasta . ' 23:59:59']);
 
         return self::sinPasesEntreCuentas($q, 'm')
@@ -218,6 +220,7 @@ class FinanzasRepository
             ->leftJoin('tb_prestador as pr', 'pr.cod_prestador', '=', 'opa.id_prestador')
             ->leftJoin('tb_proveedor as pv', 'pv.cod_proveedor', '=', 'opa.id_proveedor')
             ->where('m.tipo_movimiento', 'EGRESO')
+            ->whereRaw(RazonesInactivas::condicionPorCuenta('m.id_cuenta_bancaria'))
             ->where(fn ($q) => self::sinPasesEntreCuentas($q, 'm'))
             ->when($desde, fn ($q) => $q->where('m.fecha_movimiento', '>=', $desde . ' 00:00:00'))
             ->where('m.fecha_movimiento', '<=', $hasta . ' 23:59:59')
@@ -263,6 +266,7 @@ class FinanzasRepository
             ->leftJoin('tb_proveedor as pv', 'pv.cod_proveedor', '=', 'f.id_proveedor')
             ->leftJoinSub($pagado, 'pg', 'pg.id_factura', '=', 'f.id_factura')
             ->whereIn('f.estado', self::FACTURA_AUDITADA)
+            ->whereRaw(RazonesInactivas::condicion('f.id_locatorio'))
             ->where(fn ($w) => $w->whereNotNull('f.id_proveedor')->orWhereNotNull('f.id_prestador'))
             ->select([
                 'f.id_factura',
@@ -345,6 +349,7 @@ class FinanzasRepository
         $t = DB::table('tb_facturacion_datos as f')
             ->leftJoinSub($opas, 'o', 'o.id_factura', '=', 'f.id_factura')
             ->where('f.estado', '<>', self::FACTURA_ANULADA)
+            ->whereRaw(RazonesInactivas::condicion('f.id_locatorio'))
             ->whereBetween('f.fecha_registra', [$desde, $hasta])
             ->selectRaw("COUNT(*) c0, SUM(f.total_neto) m0,
                 SUM(f.estado IN ($auditada)) c1, SUM(IF(f.estado IN ($auditada), f.total_neto, 0)) m1,
@@ -376,6 +381,7 @@ class FinanzasRepository
         $t = DB::table('tb_tes_orden_pago')
             ->whereNotIn('id_estado_orden_pago', self::OPA_CERRADA)
             ->whereNotIn('id_orden_pago', $confirmadas)
+            ->whereRaw(RazonesInactivas::condicionOpa('tb_tes_orden_pago'))
             ->selectRaw('COUNT(*) cantidad, SUM(monto_orden_pago) monto')
             ->first();
 
@@ -391,6 +397,7 @@ class FinanzasRepository
         $pagos = DB::table('tb_tes_movimiento_cuenta_bancaria as m')
             ->join('tb_tes_pago as p', 'p.id_pago', '=', 'm.id_pago')
             ->where('m.tipo_movimiento', 'EGRESO')
+            ->whereRaw(RazonesInactivas::condicionPorCuenta('m.id_cuenta_bancaria'))
             ->whereBetween('m.fecha_movimiento', [$desde . ' 00:00:00', $hasta . ' 23:59:59'])
             ->groupBy('p.id_pago', 'p.id_orden_pago')
             ->select(['p.id_pago', 'p.id_orden_pago', DB::raw('MIN(m.fecha_movimiento) as fecha_pago')]);
@@ -421,6 +428,7 @@ class FinanzasRepository
             ->leftJoin('tb_proveedor as pv', 'pv.cod_proveedor', '=', 'opa.id_proveedor')
             ->whereNotIn('opa.id_estado_orden_pago', self::OPA_CERRADA)
             ->whereNotIn('opa.id_orden_pago', $confirmadas)
+            ->whereRaw(RazonesInactivas::condicionOpa('opa'))
             ->whereBetween('opa.fecha_vencimiento', [$desde, $hasta])
             ->get([
                 DB::raw('DATE(opa.fecha_vencimiento) as fecha'),

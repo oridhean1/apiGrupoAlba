@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Tesoreria\Repository;
 
+use App\Http\Controllers\Utils\RazonesInactivas;
 use App\Models\Tesoreria\TesOperacionesManualesEntity;
 use Carbon\Carbon;
 use Illuminate\Support\Facades\Auth;
@@ -65,6 +66,7 @@ class TesOperacionesManuelesRepository
     {
         return TesOperacionesManualesEntity::with(['cuenta', 'tipoMoneda', 'transaccion', 'usuario', 'destino'])
             ->whereBetween(DB::raw('DATE(fecha_registra)'), [$desde, $hasta])
+            ->whereRaw(RazonesInactivas::condicionPorCuenta('tb_tes_operaciones_manuales.id_cuenta_bancaria'))
             ->orderByDesc('id_operacion')
             ->get();
     }
@@ -74,6 +76,7 @@ class TesOperacionesManuelesRepository
         return TesOperacionesManualesEntity::with(['cuenta', 'tipoMoneda', 'transaccion', 'usuario', 'destino'])
             ->where('id_cuenta_bancaria', $cuenta)
             ->whereBetween(DB::raw('DATE(fecha_registra)'), [$desde, $hasta])
+            ->whereRaw(RazonesInactivas::condicionPorCuenta('tb_tes_operaciones_manuales.id_cuenta_bancaria'))
             ->orderByDesc('id_operacion')
             ->get();
     }

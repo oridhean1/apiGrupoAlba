@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\DashboardConsumo;
 
+use App\Http\Controllers\Utils\RazonesInactivas;
 use App\Http\Controllers\Controller;
 use App\Models\afiliado\AfiliadoPadronEntity;
 use App\Models\BonoClinicoEntity;
@@ -29,6 +30,7 @@ class Dashboard extends RoutingController
 
         // Liquidaciones query using vw_liquidacion_factura_unica
         $liqQuery = DB::table('vw_liquidacion_factura_unica');
+        RazonesInactivas::filtrar($liqQuery, 'id_locatorio');
 
         // Apply filters to liquidaciones query
         if ($request->id_locatario) {

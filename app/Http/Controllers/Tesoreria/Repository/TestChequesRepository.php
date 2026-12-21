@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Tesoreria\Repository;
 
+use App\Http\Controllers\Utils\RazonesInactivas;
 use App\Models\Tesoreria\TestChequesEntity;
 use Carbon\Carbon;
 use Illuminate\Support\Facades\Auth;
@@ -66,6 +67,7 @@ class TestChequesRepository
     {
         return TestChequesEntity::with(['cuenta'])
             ->whereBetween(DB::raw('DATE(fecha_registra)'), [$desde, $hasta])
+            ->whereRaw(RazonesInactivas::condicionPorCuenta('tb_test_cheques.id_cuenta_bancaria'))
             ->orderByDesc('id_cheque')
             ->get();
     }

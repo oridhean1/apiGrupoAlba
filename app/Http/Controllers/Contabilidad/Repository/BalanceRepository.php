@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Contabilidad\Repository;
 
+use App\Http\Controllers\Utils\RazonesInactivas;
 use App\Models\Contabilidad\DetalleAsientosContablesEntity;
 use App\Models\Contabilidad\DetallePlanCuentasEntity;
 use App\Models\Contabilidad\TipoPlanOrganicoCuentaEntity;
@@ -133,7 +134,8 @@ class BalanceRepository
         $query = DetalleAsientosContablesEntity::select('tb_cont_asientos_contables_detalle.*')
             ->join('tb_cont_asientos_contables as ac', 'tb_cont_asientos_contables_detalle.id_asiento_contable', '=', 'ac.id_asiento_contable')
             ->where('tb_cont_asientos_contables_detalle.id_detalle_plan', $idDetallePlan)
-            ->whereIn('ac.vigente', ['ACTIVO', 'S', '1', 'CONTRAASIENTO']);
+            ->whereIn('ac.vigente', ['ACTIVO', 'S', '1', 'CONTRAASIENTO'])
+            ->whereRaw(RazonesInactivas::condicion('ac.id_razon'));
 
         // Si vienen las fechas, aplicamos el filtro de rango
         if (!is_null($fechaDesde) && !is_null($fechaHasta)) {
@@ -171,7 +173,8 @@ class BalanceRepository
     {
         $query = DetalleAsientosContablesEntity::join('tb_cont_asientos_contables as ac', 'tb_cont_asientos_contables_detalle.id_asiento_contable', '=', 'ac.id_asiento_contable')
             ->where('tb_cont_asientos_contables_detalle.id_detalle_plan', $idDetallePlan)
-            ->whereIn('ac.vigente', ['ACTIVO', 'S', '1', 'CONTRAASIENTO']);
+            ->whereIn('ac.vigente', ['ACTIVO', 'S', '1', 'CONTRAASIENTO'])
+            ->whereRaw(RazonesInactivas::condicion('ac.id_razon'));
 
         // Si tenemos período contable, usar la fecha de inicio del período
         if (!is_null($idPeriodoContable)) {

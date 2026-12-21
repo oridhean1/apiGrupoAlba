@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\facturacion;
 
+use App\Http\Controllers\Utils\RazonesInactivas;
 use App\Models\Tesoreria\TesPagoEntity;
 use Illuminate\Http\Request;
 use Illuminate\Routing\Controller;
@@ -117,7 +118,7 @@ class FacturasProveedoresController extends Controller
             $query->where('estado_pago', $request->estado_pago);
         }
 
-
+        RazonesInactivas::filtrar($query, 'id_razon');
 
         $query->orderByDesc('id_factura');
         $facturas = $query->get();

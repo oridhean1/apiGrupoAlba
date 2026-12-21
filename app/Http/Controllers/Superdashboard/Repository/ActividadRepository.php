@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Superdashboard\Repository;
 
+use App\Http\Controllers\Utils\RazonesInactivas;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -90,6 +91,7 @@ class ActividadRepository
 
         $liquidaciones = DB::table('tb_liquidaciones')
             ->whereBetween('fecha_registra', [$d0, $d1])
+            ->whereRaw(RazonesInactivas::condicionPorFactura('tb_liquidaciones.id_factura'))
             ->groupBy('id_factura', DB::raw('DATE(fecha_registra)'))
             ->select(['id_factura', DB::raw('MAX(fecha_registra) as fecha'), DB::raw('MAX(cod_usuario) as cod_usuario'),
                 DB::raw('COUNT(*) as prestaciones')]);
@@ -124,6 +126,7 @@ class ActividadRepository
             ->leftJoin('tb_prestador as pr', 'pr.cod_prestador', '=', 'f.id_prestador')
             ->leftJoin('tb_proveedor as pv', 'pv.cod_proveedor', '=', 'f.id_proveedor')
             ->where('f.estado', '<>', FinanzasRepository::FACTURA_ANULADA)
+            ->whereRaw(RazonesInactivas::condicion('f.id_locatorio'))
             ->whereBetween('f.fecha_registra', [$desde, $hasta])
             ->selectRaw("CONCAT('fact-', f.id_factura) id, 'fact' tipo, f.fecha_registra fecha, 'Factura cargada' titulo,
                 CONCAT('C ', IFNULL(f.sucursal, ''), '-', IFNULL(f.numero, ''), ' · ', COALESCE(pr.razon_social, pv.razon_social, '')) detalle,
@@ -133,6 +136,7 @@ class ActividadRepository
             ->leftJoin('tb_prestador as pr', 'pr.cod_prestador', '=', 'opa.id_prestador')
             ->leftJoin('tb_proveedor as pv', 'pv.cod_proveedor', '=', 'opa.id_proveedor')
             ->whereNotIn('opa.id_estado_orden_pago', self::OPA_NO_VIGENTE)
+            ->whereRaw(RazonesInactivas::condicionOpa('opa'))
             ->whereBetween('opa.fecha_emision', [$d0, $d1])
             ->selectRaw("CONCAT('op-', opa.id_orden_pago) id, 'op' tipo, opa.fecha_emision fecha, 'OP generada' titulo,
                 CONCAT('OP ', opa.id_orden_pago, IFNULL(CONCAT(' · ', COALESCE(pr.razon_social, pv.razon_social)), '')) detalle,
@@ -144,6 +148,7 @@ class ActividadRepository
             ->leftJoin('tb_prestador as pr', 'pr.cod_prestador', '=', 'opa.id_prestador')
             ->leftJoin('tb_proveedor as pv', 'pv.cod_proveedor', '=', 'opa.id_proveedor')
             ->where('m.tipo_movimiento', 'EGRESO')
+            ->whereRaw(RazonesInactivas::condicionPorCuenta('m.id_cuenta_bancaria'))
             ->whereBetween('m.fecha_movimiento', [$d0, $d1])
             ->selectRaw("CONCAT('pago-', m.id_movimiento) id, 'pago' tipo, m.fecha_movimiento fecha, 'Pago confirmado' titulo,
                 CONCAT('OP ', IFNULL(tp.id_orden_pago, '-'), IFNULL(CONCAT(' · ', COALESCE(pr.razon_social, pv.razon_social)), '')) detalle,
@@ -151,6 +156,7 @@ class ActividadRepository
 
         $q[] = DB::table('tb_cont_asientos_contables as a')
             ->where('a.vigente', 'ACTIVO')
+            ->whereRaw(RazonesInactivas::condicion('a.id_razon'))
             ->whereBetween('a.fecha_registra', [$d0, $d1])
             ->selectRaw("CONCAT('asi-', a.id_asiento_contable) id, 'asi' tipo, a.fecha_registra fecha, 'Asiento generado' titulo,
                 CONCAT('#', IFNULL(a.numero, a.id_asiento_contable), ' · ', IFNULL(a.asiento_modelo, 'Automático'),
@@ -427,6 +433,7 @@ class ActividadRepository
 
         $facturas = DB::table('tb_facturacion_datos as f')
             ->where('f.estado', '<>', FinanzasRepository::FACTURA_ANULADA)
+            ->whereRaw(RazonesInactivas::condicion('f.id_locatorio'))
             ->whereBetween('f.fecha_registra', [$desde, $hasta])
             ->selectRaw("COUNT(*) c, SUM(f.total_neto) m,
                 SUM(f.estado IN ($auditada)) ca,
@@ -435,6 +442,7 @@ class ActividadRepository
 
         $facturasLiquidadas = DB::table('tb_liquidaciones')
             ->whereBetween('fecha_registra', [$desde . ' 00:00:00', $hasta . ' 23:59:59'])
+            ->whereRaw(RazonesInactivas::condicionPorFactura('tb_liquidaciones.id_factura'))
             ->distinct()
             ->select('id_factura');
         $liquidadas = DB::query()->fromSub($facturasLiquidadas, 'l')
@@ -443,12 +451,14 @@ class ActividadRepository
 
         $opas = DB::table('tb_tes_orden_pago')
             ->whereNotIn('id_estado_orden_pago', self::OPA_NO_VIGENTE)
+            ->whereRaw(RazonesInactivas::condicionOpa('tb_tes_orden_pago'))
             ->whereBetween('fecha_emision', [$desde, $hasta])
             ->selectRaw('COUNT(*) c, SUM(monto_orden_pago) m')->first();
 
         $pagos = DB::table('tb_tes_movimiento_cuenta_bancaria')
             ->where('tipo_movimiento', 'EGRESO')
             ->whereNotNull('id_pago')
+            ->whereRaw(RazonesInactivas::condicionPorCuenta('tb_tes_movimiento_cuenta_bancaria.id_cuenta_bancaria'))
             ->whereBetween('fecha_movimiento', [$desde . ' 00:00:00', $hasta . ' 23:59:59'])
             ->selectRaw('COUNT(DISTINCT id_pago) c, SUM(monto) m')->first();
 
@@ -469,6 +479,7 @@ class ActividadRepository
     {
         $base = DB::table('tb_cont_asientos_contables')
             ->where('vigente', 'ACTIVO')
+            ->whereRaw(RazonesInactivas::condicion('tb_cont_asientos_contables.id_razon'))
             ->whereBetween('fecha_registra', [$desde . ' 00:00:00', $hasta . ' 23:59:59']);
 
         $origen = "CASE
@@ -508,6 +519,7 @@ class ActividadRepository
             ->leftJoin('tb_prestador as pr', 'pr.cod_prestador', '=', 'f.id_prestador')
             ->where('l.fecha_registra', '<=', $hasta . ' 23:59:59')
             ->where('l.fecha_registra', '>=', date('Y-m-d', strtotime($hasta . ' -60 days')))
+            ->whereRaw(RazonesInactivas::condicion('f.id_locatorio'))
             ->groupBy('l.id_factura')
             ->orderByDesc(DB::raw('MAX(l.fecha_registra)'))
             ->limit($limite)

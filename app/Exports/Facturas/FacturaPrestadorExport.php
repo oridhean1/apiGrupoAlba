@@ -2,6 +2,7 @@
 
 namespace App\Exports\Facturas;
 
+use App\Http\Controllers\Utils\RazonesInactivas;
 use Illuminate\Support\Facades\DB;
 use Maatwebsite\Excel\Concerns\Exportable;
 use Maatwebsite\Excel\Concerns\FromCollection;
@@ -87,6 +88,8 @@ class FacturaPrestadorExport implements FromCollection, WithHeadings, ShouldAuto
             $where[] = "vwm.id_razon = ?";
             $params[] = $idRazon;
         }
+
+        $where[] = RazonesInactivas::condicion('vwm.id_razon');
 
         if (!is_null($p->num_comprobante)) {
             $where[] = "vwm.comprobante LIKE ?";

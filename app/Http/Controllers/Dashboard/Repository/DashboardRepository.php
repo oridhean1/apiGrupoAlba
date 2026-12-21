@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Dashboard\Repository;
 
+use App\Http\Controllers\Utils\RazonesInactivas;
 use Illuminate\Support\Facades\DB;
 
 class DashboardRepository
@@ -20,7 +21,8 @@ class DashboardRepository
                 $fechaDesde, 
                 $fechaHasta, 
                 $filtroMarcaFacturacion ? $marca : null,
-                'id_locatorio'
+                'id_locatorio',
+                RazonesInactivas::condicion('id_locatorio')
             ),
             
             'facturas_por_tipo' => $this->getFacturasPorTipo(
@@ -95,7 +97,9 @@ class DashboardRepository
                 'fecha_registra', 
                 $fechaDesde, 
                 $fechaHasta, 
-                null
+                null,
+                'id_locatario',
+                RazonesInactivas::condicionPorFactura('id_factura')
             ),
             
             'total_recaudacion' => $this->countWithFilter(
@@ -111,7 +115,9 @@ class DashboardRepository
                 'fecha_emision', 
                 $fechaDesde, 
                 $fechaHasta, 
-                null
+                null,
+                'id_locatario',
+                RazonesInactivas::condicionOpa('tb_tes_orden_pago')
             ),
             
             // Área Médica
@@ -289,9 +295,14 @@ class DashboardRepository
     /**
      * Cuenta registros con filtro de fecha y marca opcional
      */
-    private function countWithFilter($table, $dateColumn, $fechaDesde = null, $fechaHasta = null, $marca = null, $columnaLocatario = 'id_locatario')
+    private function countWithFilter($table, $dateColumn, $fechaDesde = null, $fechaHasta = null, $marca = null, $columnaLocatario = 'id_locatario', ?string $condicionRazon = null)
     {
         $query = DB::table($table);
+
+        // Razones sociales inactivas (RazonesInactivas): no se cuentan.
+        if ($condicionRazon) {
+            $query->whereRaw($condicionRazon);
+        }
         
         if ($fechaDesde && $fechaHasta) {
             $query->whereBetween($dateColumn, [$fechaDesde, $fechaHasta]);
@@ -348,6 +359,7 @@ class DashboardRepository
         $query = DB::table('tb_facturacion_datos as fd')
             ->join('tb_facturacion_tipo as ft', 'fd.id_tipo_factura', '=', 'ft.id_tipo_factura')
             ->select('ft.descripcion as tipo', DB::raw('COUNT(*) as total'))
+            ->whereRaw(RazonesInactivas::condicion('fd.id_locatorio'))
             ->groupBy('ft.id_tipo_factura', 'ft.descripcion');
         
         if ($fechaDesde && $fechaHasta) {
