@@ -5,6 +5,8 @@ namespace App\Http\Controllers\Tesoreria\Services;
 use App\Http\Controllers\facturacion\repository\FacturaRepository;
 use App\Http\Controllers\Tesoreria\Repository\TesCuentasBancariasRepository;
 use App\Http\Controllers\Tesoreria\Repository\TesOperacionesManuelesRepository;
+use App\Http\Controllers\Tesoreria\Repository\TesRegistroExtractoRepository;
+use App\Models\Tesoreria\TesCuentasBancariasEntity;
 use App\Http\Controllers\Utils\ManejadorDeArchivosUtils;
 use Illuminate\Http\Request;
 use Illuminate\Routing\Controller;
@@ -19,11 +21,38 @@ class TesOperacionesManualesController extends Controller
         TesOperacionesManuelesRepository $operacion,
         TesCuentasBancariasRepository $cuenta,
         ManejadorDeArchivosUtils $storage,
-        FacturaRepository $repoFactus
+        FacturaRepository $repoFactus,
+        TesRegistroExtractoRepository $registro
     ) {
         try {
             DB::beginTransaction();
             $params = json_decode($request->data);
+
+            // R-00000722 p.14: la operación genera su asiento. Antes se valida la razón social de la
+            // cuenta contra la elegida en pantalla, y la fecha (el movimiento y el asiento la usan).
+            $origen = TesCuentasBancariasEntity::find($params->id_cuenta_bancaria ?? null);
+            if (!$origen || empty($origen->id_razon)) {
+                DB::rollBack();
+                return response()->json(['message' => 'La cuenta bancaria de origen no tiene razón social asignada: no se puede registrar la operación.'], 409);
+            }
+            if (empty($params->id_razon) || (int) $params->id_razon !== (int) $origen->id_razon) {
+                DB::rollBack();
+                return response()->json(['message' => 'La cuenta bancaria de origen no es de la razón social elegida.'], 409);
+            }
+            $fechaOp = !empty($params->fecha_operacion) ? Carbon::parse($params->fecha_operacion)->toDateString() : null;
+            if (!$fechaOp) {
+                DB::rollBack();
+                return response()->json(['message' => 'La operación no tiene fecha.'], 409);
+            }
+            if ($fechaOp > Carbon::now('America/Argentina/Buenos_Aires')->toDateString()) {
+                DB::rollBack();
+                return response()->json(['message' => 'La fecha de la operación no puede ser futura.'], 409);
+            }
+            if (!is_numeric($params->monto_operacion ?? null) || (float) $params->monto_operacion <= 0) {
+                DB::rollBack();
+                return response()->json(['message' => 'El monto de la operación tiene que ser mayor a cero.'], 409);
+            }
+            $concepto = $params->concepto_bancario ?? null;
 
             //@ VARIFICAR EL ESTADO DE LA CUENTA ORIGEN
             if (!$cuenta->findByVerificarEstadoCuenta($params->id_cuenta_bancaria, '1')) {
@@ -55,11 +84,13 @@ class TesOperacionesManualesController extends Controller
             // @TIPO [1] = INGRESO
             if ($params->id_tipo_transaccion == '1') {
                 $cuenta->findByDepositoCuenta($params->id_cuenta_bancaria, $params->monto_operacion);
-                $cuenta->findByRegistrarMovimiento($params->id_cuenta_bancaria, $params->monto_operacion, 'INGRESO', null, $opDb->id_operacion, 'OPER. MANUAL');
+                $cuenta->findByRegistrarMovimiento($params->id_cuenta_bancaria, $params->monto_operacion, 'INGRESO', null, $opDb->id_operacion, 'OPER. MANUAL', $fechaOp);
+                $registro->asientoOperacionManual($opDb->id_operacion, $params->id_cuenta_bancaria, 'INGRESO', (float) $params->monto_operacion, $fechaOp, $concepto, null, $params->observaciones ?? null);
             } else if ($params->id_tipo_transaccion == '2') {
                 // @TIPO [2] = RETIRO
                 $cuenta->findByRetiroCuenta($params->id_cuenta_bancaria, $params->monto_operacion);
-                $cuenta->findByRegistrarMovimiento($params->id_cuenta_bancaria, $params->monto_operacion, 'EGRESO', null, $opDb->id_operacion, 'OPER. MANUAL');
+                $cuenta->findByRegistrarMovimiento($params->id_cuenta_bancaria, $params->monto_operacion, 'EGRESO', null, $opDb->id_operacion, 'OPER. MANUAL', $fechaOp);
+                $registro->asientoOperacionManual($opDb->id_operacion, $params->id_cuenta_bancaria, 'EGRESO', (float) $params->monto_operacion, $fechaOp, $concepto, null, $params->observaciones ?? null);
             } else if ($params->id_tipo_transaccion == '3') {
                 // @TIPO [2] = TRANSFERENCIA
 
@@ -77,13 +108,18 @@ class TesOperacionesManualesController extends Controller
                 $cuenta->findByDepositoCuenta($params->id_cuenta_bancaria_destino, $params->monto_operacion);
                 //@REALIZAMOS EL RETIRO CUENTA ORIGEN Y REGISTRAMOS EL MOVIMIENTO EGRESO
                 $cuenta->findByRetiroCuenta($params->id_cuenta_bancaria, $params->monto_operacion);
-                $cuenta->findByRegistrarMovimiento($params->id_cuenta_bancaria, $params->monto_operacion, 'EGRESO', null, $opDb->id_operacion, 'OPER. MANUAL - TRANSFERENCIA');
+                $cuenta->findByRegistrarMovimiento($params->id_cuenta_bancaria, $params->monto_operacion, 'EGRESO', null, $opDb->id_operacion, 'OPER. MANUAL - TRANSFERENCIA', $fechaOp);
                 //@MOVIMIENTO INGRESO
-                $cuenta->findByRegistrarMovimiento($params->id_cuenta_bancaria_destino, $params->monto_operacion, 'INGRESO', null, $opDb->id_operacion, 'OPER. MANUAL - TRANSFERENCIA');
+                $cuenta->findByRegistrarMovimiento($params->id_cuenta_bancaria_destino, $params->monto_operacion, 'INGRESO', null, $opDb->id_operacion, 'OPER. MANUAL - TRANSFERENCIA', $fechaOp);
+                // Banco destino contra banco origen; cuentaDestinoValida() corta si es de otra razón.
+                $registro->asientoOperacionManual($opDb->id_operacion, $params->id_cuenta_bancaria, 'EGRESO', (float) $params->monto_operacion, $fechaOp, null, $params->id_cuenta_bancaria_destino, $params->observaciones ?? null);
+            } else {
+                DB::rollBack();
+                return response()->json(['message' => 'Tipo de transacción desconocido.'], 409);
             }
 
             DB::commit();
-            return response()->json(['message' => 'Operación realizada con éxito.']);
+            return response()->json(['message' => 'Operación realizada con éxito. Se generó su asiento contable.']);
         } catch (\Throwable $th) {
             DB::rollBack();
             return response()->json([
@@ -91,6 +127,13 @@ class TesOperacionesManualesController extends Controller
                 'message' => $th->getMessage()
             ], 500);
         }
+    }
+
+    /** Conceptos para la Nueva operación, con cuál tiene cuenta contable en la razón (R-00000722 p.14). */
+    public function getConceptosOperacion(Request $request, TesRegistroExtractoRepository $registro)
+    {
+        $sentido = $request->sentido === 'INGRESO' ? 'INGRESO' : 'EGRESO';
+        return response()->json($registro->conceptosParaCuenta($request->id_cuenta_bancaria, $sentido));
     }
 
     public function getEnalazarFacturaObraSocial(

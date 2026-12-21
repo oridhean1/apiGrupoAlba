@@ -249,6 +249,97 @@ class TesRegistroExtractoRepository
         });
     }
 
+    public const MODELO_OPERACION = 'OPERACION_MANUAL';
+
+    /**
+     * Conceptos para la Nueva operación de Tesorería › Cuentas (R-00000722 p.14): los mismos del
+     * visor, filtrados por sentido, sin el traspaso (la operación tiene su propio tipo Transferencia).
+     */
+    public function conceptosParaCuenta($idCuenta, string $sentido): array
+    {
+        $cuenta = TesCuentasBancariasEntity::find($idCuenta);
+        $idRazon = $cuenta?->id_razon;
+        $configurados = $idRazon
+            ? RazonCuentaContableEntity::where('id_razon', $idRazon)->where('vigente', 1)
+                ->whereNotNull('id_detalle_plan')->pluck('tipo_contraparte')->all()
+            : [];
+
+        $conceptos = [];
+        foreach (ConceptosBancarios::catalogo() as $codigo => $c) {
+            if ($codigo === ConceptosBancarios::TRASPASO || !ConceptosBancarios::admiteSentido($codigo, $sentido)) {
+                continue;
+            }
+            $conceptos[] = [
+                'codigo' => $codigo,
+                'descripcion' => $c['descripcion'],
+                'configurado' => in_array($c['tipo'], $configurados, true),
+            ];
+        }
+        return $conceptos;
+    }
+
+    /**
+     * Asiento de una operación manual (R-00000722 p.14), con el mismo armado que el registro desde
+     * el visor: Ingreso/Egreso contra la cuenta del concepto para la razón; Transferencia banco
+     * contra banco, sólo entre cuentas de la misma razón. Si falta un dato (razón, período, cuenta
+     * contable) corta: la operación no se guarda sin su asiento.
+     *
+     * $sentido es el de la cuenta ORIGEN (EGRESO en la transferencia).
+     */
+    public function asientoOperacionManual(int $idOperacion, $idCuenta, string $sentido, float $importe, string $fecha,
+        ?string $codigo, $idCuentaDestino = null, ?string $observaciones = null)
+    {
+        $cuenta = TesCuentasBancariasEntity::find($idCuenta);
+        if (!$cuenta || empty($cuenta->id_razon)) {
+            throw new Exception('La cuenta bancaria no tiene razón social asignada: no se puede generar el asiento.');
+        }
+        $idRazon = (int) $cuenta->id_razon;
+        $importe = round(abs($importe), 2);
+
+        $periodo = $this->periodos->findByPeriodoContableEnFecha($fecha, $idRazon);
+        if (!$periodo) {
+            throw new Exception("No hay un período contable activo para el {$fecha}: no se puede generar el asiento.");
+        }
+
+        if ($idCuentaDestino !== null) {
+            $destino = $this->cuentaDestinoValida($idCuentaDestino, $cuenta, $idRazon);
+            $contra = ['id_cuenta_bancaria' => $destino->id_cuenta_bancaria, 'nombre' => $destino->nombre_cuenta];
+            $descripcion = "Transferencia a {$destino->nombre_cuenta}";
+        } else {
+            if (empty($codigo)) {
+                throw new Exception('Elegí el concepto de la operación: sin él no se sabe contra qué cuenta contable va el asiento.');
+            }
+            $concepto = ConceptosBancarios::get($codigo);
+            if ($codigo === ConceptosBancarios::TRASPASO) {
+                throw new Exception('Una transferencia entre cuentas propias se carga con el tipo Transferencia.');
+            }
+            if (!ConceptosBancarios::admiteSentido($codigo, $sentido)) {
+                throw new Exception("\"{$concepto['descripcion']}\" no corresponde a un " . ($sentido === 'EGRESO' ? 'egreso.' : 'ingreso.'));
+            }
+            try {
+                $idPlan = $this->asientos->obtenerCuentaVentaByRazon($idRazon, $concepto['tipo']);
+            } catch (Exception $e) {
+                throw new Exception("Contabilidad todavía no cargó la cuenta contable de \"{$concepto['descripcion']}\" para esta razón social ({$concepto['tipo']}). Se carga en Contabilidad › Relaciones Contables › Cuentas por razón social.");
+            }
+            $contra = ['id_detalle_plan' => $idPlan, 'nombre' => $concepto['descripcion']];
+            $descripcion = $concepto['descripcion'];
+        }
+
+        return $this->asientos->crearAsientoRegistroBancario([
+            'modelo' => self::MODELO_OPERACION,
+            'referencia' => $idOperacion,
+            'id_extracto' => null,
+            'id_razon' => $idRazon,
+            'id_cuenta_bancaria' => $cuenta->id_cuenta_bancaria,
+            'nombre_cuenta' => $cuenta->nombre_cuenta,
+            'sentido' => $sentido,
+            'contra' => $contra,
+            'importe' => $importe,
+            'descripcion' => trim("OP {$idOperacion} - {$descripcion}" . ($observaciones ? " - {$observaciones}" : '')),
+            'fecha' => $fecha,
+        ], $periodo->id_periodo_contable);
+    }
+
     /** Razón social de la línea = la de su cuenta bancaria. Sin cuenta, o si no coinciden, corta. */
     private function razonDe(TesExtractosBancariosEntity $extracto, bool $estricto): ?int
     {

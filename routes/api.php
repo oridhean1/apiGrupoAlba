@@ -1207,6 +1207,7 @@ Route::group(
         Route::get('conceptos-bancarios-extracto', [App\Http\Controllers\Tesoreria\Services\TesExtractosBacariosController::class, 'getConceptosBancarios']); // R-00000689 E5
         Route::get('conciliacion-movimientos', [App\Http\Controllers\Tesoreria\Services\TesExtractosBacariosController::class, 'getMovimientosConciliacion']); // R-00000722 p.9
         Route::get('detalle-pagos-confirmados-opa', [App\Http\Controllers\Tesoreria\Services\TesPagosController::class, 'getListarDetallePago']);
+        Route::get('conceptos-operacion-manual', [App\Http\Controllers\Tesoreria\Services\TesOperacionesManualesController::class, 'getConceptosOperacion']);
         Route::get('ver-comp-ope-manual', [App\Http\Controllers\Tesoreria\Services\TesOperacionesManualesController::class, 'getVerAdjunto']);
         Route::get('filtrar-cheques', [App\Http\Controllers\Tesoreria\Services\TesChequesController::class, 'getListarCheques']);
         Route::get('ver-comp-cheque', [App\Http\Controllers\Tesoreria\Services\TesChequesController::class, 'getVerAdjunto']);

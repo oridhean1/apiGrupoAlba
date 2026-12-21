@@ -612,13 +612,16 @@ class AsientoContableRepository
             throw new Exception('El importe del registro tiene que ser mayor a cero.');
         }
 
+        // `modelo` / `referencia`: el mismo asiento lo usa la Nueva operación de Tesorería › Cuentas
+        // (R-00000722 p.14), con modelo OPERACION_MANUAL y referencia = id_operacion.
+        $modelo = $d['modelo'] ?? 'REGISTRO_BANCARIO';
         $asiento = $this->findByCrearAsiento(
             1,
-            'REGISTRO_BANCARIO',
-            "REGISTRO BANCARIO - {$d['descripcion']} - {$d['nombre_cuenta']} - FECHA: {$d['fecha']}",
+            $modelo,
+            str_replace('_', ' ', $modelo) . " - {$d['descripcion']} - {$d['nombre_cuenta']} - FECHA: {$d['fecha']}",
             $this->obtenerSiguienteNumeroAsiento(),
             $idPeriodoContable,
-            $d['id_extracto'],
+            $d['referencia'] ?? $d['id_extracto'],
             'ACTIVO',
             $d['id_razon']
         );
