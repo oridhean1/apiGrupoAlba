@@ -30,7 +30,7 @@ class AsientosContablesEntity extends Model
     ];
 
     protected $casts = [
-        'fecha_asiento' => 'date',
+        'fecha_asiento' => 'date:Y-m-d', // sin hora: con 'date' viajaba como UTC y el front mostraba un día menos (2026-12-21)
         'fecha_registra' => 'datetime',
         'fecha_modifica' => 'datetime',
         'numero' => 'integer',
