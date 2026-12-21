@@ -19,6 +19,10 @@ Route::group([
     Route::get('obtener-roles', [App\Http\Controllers\Auth\Services\AuthController::class, 'getRolesUsuarios']);
 });
 
+// R-00000759: identidad firmada del usuario para el widget de soporte.
+Route::get('v1/soporte/credencial', App\Http\Controllers\Soporte\CredencialWidgetController::class)
+    ->middleware('jwt.verify');
+
 Route::group([
     'middleware' => ['jwt.verify'],
     'prefix' => '/v1/mantenimiento'

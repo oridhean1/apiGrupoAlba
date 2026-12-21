@@ -30,4 +30,9 @@ return [
         'region' => env('AWS_DEFAULT_REGION', 'us-east-1'),
     ],
 
+    // R-00000759: clave de identidad del proyecto en Jiradhean, para firmar quién usa el widget de soporte.
+    'jiradhean' => [
+        'identity_secret' => env('JIRADHEAN_IDENTITY_SECRET'),
+    ],
+
 ];
