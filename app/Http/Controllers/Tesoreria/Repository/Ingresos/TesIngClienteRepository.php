@@ -116,6 +116,8 @@ class TesIngClienteRepository
         $ordenes = DB::table('tb_tes_ing_orden_cobranza as o')
             ->where('o.id_razon', $idRazon)->where('o.id_cliente', $idCliente)
             ->whereIn('o.id_estado', self::ESTADOS_EFECTIVOS)
+            // Cobro sin factura (R-00000731): es ingreso, no mueve la deuda del cliente.
+            ->where('o.sin_factura', 0)
             ->when($hasta, fn($q) => $q->where('o.fecha_cobro', '<=', $hasta))
             ->get(['o.id_orden_cobranza', 'o.numero', 'o.fecha_cobro', 'o.saldo_anticipo', 'o.observaciones',
                 DB::raw('(SELECT COALESCE(SUM(importe),0) FROM tb_tes_ing_orden_medio m WHERE m.id_orden_cobranza = o.id_orden_cobranza) AS medios'),

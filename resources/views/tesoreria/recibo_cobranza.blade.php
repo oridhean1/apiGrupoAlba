@@ -117,10 +117,15 @@
                 </tr>
             @endforeach
         @empty
-            <tr><td colspan="4" class="center">Sin comprobantes: el importe queda a cuenta como anticipo.</td></tr>
+            @if (empty($sin_factura))
+                <tr><td colspan="4" class="center">Sin comprobantes: el importe queda a cuenta como anticipo.</td></tr>
+            @endif
         @endforelse
         @if ($totales['excedente'] > 0)
             <tr><td colspan="3" class="bold">A cuenta (anticipo)</td><td class="right bold">$ {{ number_format($totales['excedente'], 2, ',', '.') }}</td></tr>
+        @endif
+        @if (($totales['otros_ingresos'] ?? 0) > 0)
+            <tr><td colspan="3" class="bold">Otros ingresos (cobro sin factura)</td><td class="right bold">$ {{ number_format($totales['otros_ingresos'], 2, ',', '.') }}</td></tr>
         @endif
     </table>
 
