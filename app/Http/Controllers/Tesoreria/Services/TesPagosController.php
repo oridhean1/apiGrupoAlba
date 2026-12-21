@@ -370,8 +370,15 @@ class TesPagosController extends Controller
             foreach ($grupos as $fechaPago => $grupo) {
                 foreach (($grupo['cuentas'] ?? []) as $idCuentaBancaria => $montoCuenta) {
                     $cuenta->findByRetiroCuenta($idCuentaBancaria, $montoCuenta);
-                    // @REGISTRAMOS EL MOVIMIENTO DE LA CUENTA BANCARIA, con la fecha real
-                    $cuenta->findByRegistrarMovimiento($idCuentaBancaria, $montoCuenta, 'EGRESO', $params->id_pago, null, 'OPA', $fechaPago);
+                }
+                // @REGISTRAMOS EL MOVIMIENTO DE LA CUENTA BANCARIA, con la fecha real: UNO POR CADA
+                // transferencia, como la informa el banco, no uno por orden/cuenta (R-00000722 p.8,
+                // retesteo 16/12). Los diferidos (cheque/eCheq) dejan el suyo al acreditarse.
+                foreach (($grupo['desglose'] ?? []) as $d) {
+                    if ($d['diferido']) {
+                        continue;
+                    }
+                    $cuenta->findByRegistrarMovimiento($d['id_cuenta_bancaria'], $d['monto'], 'EGRESO', $params->id_pago, null, 'OPA', $fechaPago, null, $d['id_pago_parcial']);
                 }
             }
 

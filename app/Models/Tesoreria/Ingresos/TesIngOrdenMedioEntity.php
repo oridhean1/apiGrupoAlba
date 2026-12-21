@@ -25,6 +25,11 @@ class TesIngOrdenMedioEntity extends Model
         'fecha_registra_deposito',
     ];
 
+    public function formaPago()
+    {
+        return $this->belongsTo(\App\Models\Tesoreria\TesTipoFormasPagoEntity::class, 'id_forma_pago', 'id_forma_pago');
+    }
+
     public function orden()
     {
         return $this->hasOne(TesIngOrdenCobranzaEntity::class, 'id_orden_cobranza', 'id_orden_cobranza');
