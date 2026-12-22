@@ -588,6 +588,12 @@ Route::group([
     Route::get('buscarTipoEgresoInternacion', [App\Http\Controllers\Internaciones\Services\CatalogoInternacionController::class, 'getListarTipoEgresoInternacion']);
     Route::get('buscarTipoDiagnostico', [App\Http\Controllers\Internaciones\Services\CatalogoInternacionController::class, 'getListarTipoDiagnosticoInternacion']);
     Route::get('buscarTipoDiagnosticoId', [App\Http\Controllers\Internaciones\Services\CatalogoInternacionController::class, 'getListarTipoDiagnosticoInternacionId']);
+    Route::get('indicadores', [App\Http\Controllers\Internaciones\Services\IndicadoresInternacionesController::class, 'getTablero']);
+    Route::get('indicadores/censo', [App\Http\Controllers\Internaciones\Services\IndicadoresInternacionesController::class, 'getCenso']);
+    Route::get('indicadores/detalle', [App\Http\Controllers\Internaciones\Services\IndicadoresInternacionesController::class, 'getDetalle']);
+    Route::get('indicadores/informe', [App\Http\Controllers\Internaciones\Services\IndicadoresInternacionesController::class, 'getInforme']);
+    Route::get('indicadores/permanencia', [App\Http\Controllers\Internaciones\Services\IndicadoresInternacionesController::class, 'getPermanencia']);
+    Route::get('indicadores/catalogos', [App\Http\Controllers\Internaciones\Services\IndicadoresInternacionesController::class, 'getCatalogos']);
 
     Route::get('buscar-internacion-id', [App\Http\Controllers\Internaciones\Services\InternacionesController::class, 'getId']);
     Route::get('filtrar-internaciones', [App\Http\Controllers\Internaciones\Services\InternacionesController::class, 'getConsultarInternaciones']);
