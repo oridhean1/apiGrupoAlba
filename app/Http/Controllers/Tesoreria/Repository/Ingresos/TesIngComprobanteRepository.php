@@ -258,9 +258,103 @@ class TesIngComprobanteRepository
             $nc->save();
             $factura->saldo = round((float) $factura->saldo + (float) $i->importe, 2);
             $factura->save();
-            $i->anulado = 1;
-            $i->save();
+            $this->anularImputacion($i);
         });
+    }
+
+    /**
+     * R-00000737: corrige a qué factura está aplicada una NC (la imputación hecha al importarla o
+     * una aplicación de saldo a favor posterior), desde Imputación a facturas de la orden de cobranza.
+     *
+     * Sin $idFacturaNueva la quita: la factura recupera el saldo y el importe vuelve a la NC como
+     * saldo a favor. Con $idFacturaNueva la pasa a esa FC/ND (mismo cliente, razón y letra) hasta lo
+     * que admita su saldo; lo que no entra queda como saldo a favor en la NC.
+     *
+     * La imputación original no se borra: queda anulada con quién y cuándo. Si era la de la
+     * importación, la nueva hereda su `fecha_registra` para que la cuenta corriente la siga tratando
+     * como tal (esImputacionDeLaImportacion()); quién la hizo queda en `cod_usuario`.
+     * No lleva asiento: es Deudores contra Deudores del mismo cliente.
+     *
+     * @return array ['aplicado' => float, 'a_favor' => float]
+     */
+    public function corregirAplicacionNotaCredito($idImputacion, $idFacturaNueva = null): array
+    {
+        return DB::transaction(function () use ($idImputacion, $idFacturaNueva) {
+            $i = TesIngImputacionEntity::lockForUpdate()->find($idImputacion);
+            if (!$i || !$i->id_comprobante_nc || $i->anulado) {
+                throw new Exception('Esa aplicación de la nota de crédito ya no existe o ya se corrigió. Actualizá la pantalla.');
+            }
+            $nc = $this->comprobanteBloqueado($i->id_comprobante_nc, ['NC'], 'Nota de crédito');
+            $vieja = TesIngComprobanteEntity::lockForUpdate()->find($i->id_comprobante);
+            $deLaImportacion = $this->esImputacionDeLaImportacion($i, $nc);
+            $importe = round((float) $i->importe, 2);
+
+            $nueva = null;
+            if ($idFacturaNueva) {
+                if ($idFacturaNueva == $i->id_comprobante) {
+                    throw new Exception('La nota de crédito ya está aplicada a esa factura.');
+                }
+                $nueva = $this->comprobanteBloqueado($idFacturaNueva, ['FC', 'ND'], 'Factura');
+                if ($nueva->id_razon != $nc->id_razon || $nueva->id_cliente != $nc->id_cliente) {
+                    throw new Exception('La factura tiene que ser de la misma razón social y del mismo cliente que la nota de crédito.');
+                }
+                if ($this->letra($nueva) !== $this->letra($nc)) {
+                    throw new Exception('La factura tiene que ser de la misma letra que la nota de crédito.');
+                }
+                if ((float) $nueva->saldo <= 0) {
+                    throw new Exception("La factura {$nueva->punto_venta}-{$nueva->numero} no tiene saldo.");
+                }
+            }
+
+            // 1) Deshace la aplicación actual.
+            $this->anularImputacion($i);
+            $vieja->saldo = round((float) $vieja->saldo + $importe, 2);
+            $vieja->save();
+            $nc->saldo = round((float) $nc->saldo + $importe, 2);
+
+            // 2) La aplica a la factura nueva, hasta su saldo.
+            $aplicado = 0;
+            if ($nueva) {
+                $aplicado = round(min($importe, (float) $nueva->saldo), 2);
+                TesIngImputacionEntity::create([
+                    'id_comprobante' => $nueva->id_comprobante,
+                    'id_comprobante_nc' => $nc->id_comprobante,
+                    'importe' => $aplicado,
+                    'cod_usuario' => $this->user->cod_usuario,
+                    'fecha_registra' => $deLaImportacion ? $nc->getRawOriginal('fecha_registra') : $this->fechaActual,
+                ]);
+                $nueva->saldo = round((float) $nueva->saldo - $aplicado, 2);
+                $nueva->save();
+                $nc->saldo = round((float) $nc->saldo - $aplicado, 2);
+            }
+
+            // 3) La factura asociada de la NC (la de la importación) sigue a la corrección.
+            if ($deLaImportacion && $nc->id_comprobante_asociado == $vieja->id_comprobante) {
+                $nc->id_comprobante_asociado = $nueva
+                    ? $nueva->id_comprobante
+                    : TesIngImputacionEntity::where('id_comprobante_nc', $nc->id_comprobante)
+                        ->where('anulado', 0)
+                        ->where('fecha_registra', $nc->getRawOriginal('fecha_registra'))
+                        ->orderBy('id_imputacion')
+                        ->value('id_comprobante');
+            }
+            $nc->save();
+
+            return ['aplicado' => $aplicado, 'a_favor' => round($importe - $aplicado, 2)];
+        });
+    }
+
+    private function anularImputacion(TesIngImputacionEntity $i): void
+    {
+        $i->anulado = 1;
+        $i->cod_usuario_anula = $this->user->cod_usuario;
+        $i->fecha_anula = $this->fechaActual;
+        $i->save();
+    }
+
+    private function letra(TesIngComprobanteEntity $c): ?string
+    {
+        return DB::table('tb_tes_ing_tipo_comprobante')->where('id_tipo_comprobante', $c->id_tipo_comprobante)->value('letra');
     }
 
     private function comprobanteBloqueado($id, array $clases, string $nombre): TesIngComprobanteEntity

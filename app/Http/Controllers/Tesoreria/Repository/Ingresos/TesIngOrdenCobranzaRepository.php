@@ -85,7 +85,7 @@ class TesIngOrdenCobranzaRepository
             ->where('c.saldo', '>', 0)
             ->orderBy('c.fecha_emision')
             ->orderBy('c.id_comprobante')
-            ->get(['c.id_comprobante', 't.descripcion as tipo', 't.clase', 'c.punto_venta', 'c.numero', 'c.fecha_emision',
+            ->get(['c.id_comprobante', 't.descripcion as tipo', 't.clase', 't.letra', 'c.punto_venta', 'c.numero', 'c.fecha_emision',
                 'c.periodo_desde', 'c.periodo_hasta', 'c.importe_total', 'c.saldo']);
 
         return $this->conNotasCredito($facturas, 'id_comprobante');
@@ -106,7 +106,8 @@ class TesIngOrdenCobranzaRepository
             ->where('i.anulado', 0)
             ->orderBy('nc.fecha_emision')
             ->orderBy('i.id_imputacion')
-            ->get(['i.id_comprobante', 'i.id_comprobante_nc', 't.descripcion as tipo', 'nc.punto_venta', 'nc.numero',
+            // id_imputacion y letra: para quitar o reasignar la NC desde la orden (R-00000737)
+            ->get(['i.id_imputacion', 'i.id_comprobante', 'i.id_comprobante_nc', 't.descripcion as tipo', 't.letra', 'nc.punto_venta', 'nc.numero',
                 'nc.fecha_emision', 'i.importe'])
             ->groupBy('id_comprobante');
 

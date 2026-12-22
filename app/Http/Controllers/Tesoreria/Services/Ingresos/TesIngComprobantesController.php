@@ -95,6 +95,31 @@ class TesIngComprobantesController extends Controller
         }
     }
 
+    /**
+     * R-00000737: quita una NC de la factura a la que está aplicada o, con `id_comprobante`, la
+     * reasigna a esa factura.
+     */
+    public function postCorregirAplicacionNc($idImputacion, Request $request, TesIngComprobanteRepository $repo)
+    {
+        $request->validate(['id_comprobante' => 'nullable|integer']);
+
+        try {
+            $r = $repo->corregirAplicacionNotaCredito($idImputacion, $request->input('id_comprobante'));
+            $plata = fn($n) => '$ ' . number_format($n, 2, ',', '.');
+            $message = !$request->input('id_comprobante')
+                ? "Se quitó la nota de crédito de la factura: {$plata($r['a_favor'])} quedan como saldo a favor del cliente."
+                : ($r['a_favor'] > 0
+                    ? "Nota de crédito reasignada: se aplicaron {$plata($r['aplicado'])} y {$plata($r['a_favor'])} quedan como saldo a favor del cliente."
+                    : 'Nota de crédito reasignada.');
+            return response()->json(['message' => $message, 'data' => $r]);
+        } catch (QueryException $e) {
+            Log::error('Error corregir aplicación de NC: ' . $e->getMessage());
+            return response()->json(['message' => 'Error al corregir la aplicación de la nota de crédito'], 500);
+        } catch (\Exception $e) {
+            return response()->json(['message' => $e->getMessage()], 409);
+        }
+    }
+
     private function asociaciones(Request $request): array
     {
         $a = $request->input('asociaciones', []);

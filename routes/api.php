@@ -1250,6 +1250,7 @@ Route::group(
         Route::post('ingresos/comprobantes/confirmar', [App\Http\Controllers\Tesoreria\Services\Ingresos\TesIngComprobantesController::class, 'postConfirmar']);  // Graba comprobantes, NC y asientos
         Route::post('ingresos/notas-credito/aplicar', [App\Http\Controllers\Tesoreria\Services\Ingresos\TesIngComprobantesController::class, 'postAplicarSaldoNc']);  // Saldo a favor de NC → otra factura
         Route::delete('ingresos/notas-credito/aplicaciones/{id}', [App\Http\Controllers\Tesoreria\Services\Ingresos\TesIngComprobantesController::class, 'deleteAplicacionSaldoNc']);
+        Route::post('ingresos/notas-credito/aplicaciones/{id}/corregir', [App\Http\Controllers\Tesoreria\Services\Ingresos\TesIngComprobantesController::class, 'postCorregirAplicacionNc']);  // R-00000737: quitar o reasignar la NC
         Route::get('ingresos/clientes', [App\Http\Controllers\Tesoreria\Services\Ingresos\TesIngOrdenCobranzaController::class, 'getClientes']);  // Combo de clientes activos
         Route::get('ingresos/clientes-abm', [App\Http\Controllers\Tesoreria\Services\Ingresos\TesIngClientesController::class, 'getListar']);
         Route::post('ingresos/clientes', [App\Http\Controllers\Tesoreria\Services\Ingresos\TesIngClientesController::class, 'postGuardar']);  // Alta o edición

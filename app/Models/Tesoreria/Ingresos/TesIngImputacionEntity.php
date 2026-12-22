@@ -18,5 +18,8 @@ class TesIngImputacionEntity extends Model
         'anulado',
         'cod_usuario',
         'fecha_registra',
+        // R-00000737: quién y cuándo anuló la imputación (al quitar o reasignar una NC)
+        'cod_usuario_anula',
+        'fecha_anula',
     ];
 }
