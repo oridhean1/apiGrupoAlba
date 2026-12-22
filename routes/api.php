@@ -19,6 +19,10 @@ Route::group([
     Route::get('obtener-roles', [App\Http\Controllers\Auth\Services\AuthController::class, 'getRolesUsuarios']);
 });
 
+// R-00000759: identidad firmada del usuario para el widget de soporte.
+Route::get('v1/soporte/credencial', App\Http\Controllers\Soporte\CredencialWidgetController::class)
+    ->middleware('jwt.verify');
+
 Route::group([
     'middleware' => ['jwt.verify'],
     'prefix' => '/v1/mantenimiento'
@@ -1213,6 +1217,7 @@ Route::group(
         Route::get('conceptos-bancarios-extracto', [App\Http\Controllers\Tesoreria\Services\TesExtractosBacariosController::class, 'getConceptosBancarios']); // R-00000689 E5
         Route::get('conciliacion-movimientos', [App\Http\Controllers\Tesoreria\Services\TesExtractosBacariosController::class, 'getMovimientosConciliacion']); // R-00000722 p.9
         Route::get('detalle-pagos-confirmados-opa', [App\Http\Controllers\Tesoreria\Services\TesPagosController::class, 'getListarDetallePago']);
+        Route::get('conceptos-operacion-manual', [App\Http\Controllers\Tesoreria\Services\TesOperacionesManualesController::class, 'getConceptosOperacion']);
         Route::get('ver-comp-ope-manual', [App\Http\Controllers\Tesoreria\Services\TesOperacionesManualesController::class, 'getVerAdjunto']);
         Route::get('filtrar-cheques', [App\Http\Controllers\Tesoreria\Services\TesChequesController::class, 'getListarCheques']);
         Route::get('ver-comp-cheque', [App\Http\Controllers\Tesoreria\Services\TesChequesController::class, 'getVerAdjunto']);

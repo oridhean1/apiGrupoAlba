@@ -43,7 +43,7 @@ class RazonCuentaContableController extends Controller
         ];
         foreach (ConceptosBancarios::catalogo() as $c) {
             if ($c['tipo']) {
-                $tipos[] = ['grupo' => 'Conceptos bancarios', 'tipo' => $c['tipo'], 'descripcion' => $c['descripcion'], 'uso' => 'Registrar desde el Visor de Conciliación'];
+                $tipos[] = ['grupo' => 'Conceptos bancarios', 'tipo' => $c['tipo'], 'descripcion' => $c['descripcion'], 'uso' => 'Visor de Conciliación y Tesorería › Cuentas › Nueva operación'];
             }
         }
         return $tipos;
