@@ -528,6 +528,12 @@ Route::group([
     Route::get('obtener-prestacion-medica', [App\Http\Controllers\PrestacionesMedicas\Services\PrestacionMedicaController::class, 'getBuscarPrestacionId']);
     Route::get('listar-tipo-tramite', [App\Http\Controllers\PrestacionesMedicas\Services\CatalogoPrestacionesMedicasController::class, 'getListarTipoTramites']);
     Route::get('listar-tipo-prioridad', [App\Http\Controllers\PrestacionesMedicas\Services\CatalogoPrestacionesMedicasController::class, 'getListarTipoPrioridad']);
+    // R-00000756: Indicadores Prestacionales (copia del de OSPF)
+    Route::get('indicadores', [App\Http\Controllers\PrestacionesMedicas\Services\IndicadoresPrestacionalesController::class, 'getInforme']);
+    Route::get('indicadores/economico', [App\Http\Controllers\PrestacionesMedicas\Services\IndicadoresPrestacionalesController::class, 'getEconomico']);
+    Route::get('indicadores/demanda', [App\Http\Controllers\PrestacionesMedicas\Services\IndicadoresPrestacionalesController::class, 'getDemanda']);
+    Route::get('indicadores/tramites', [App\Http\Controllers\PrestacionesMedicas\Services\IndicadoresPrestacionalesController::class, 'getTramites']);
+    Route::get('indicadores/catalogos', [App\Http\Controllers\PrestacionesMedicas\Services\IndicadoresPrestacionalesController::class, 'getCatalogos']);
     Route::get('historial-autorizaciones-afiliado', [App\Http\Controllers\PrestacionesMedicas\Services\AuditarPrestacionesMedicasController::class, 'getListarHistorialAutorizacionesAfiliado']);
     Route::get('adjunto-prestacion-medica', [App\Http\Controllers\PrestacionesMedicas\Services\PrestacionMedicaController::class, 'getVerAdjunto']);
     Route::delete('eliminar-item-file', [App\Http\Controllers\PrestacionesMedicas\Services\PrestacionMedicaController::class, 'getEliminarAdjunto']);
