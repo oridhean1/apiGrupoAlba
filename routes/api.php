@@ -1632,6 +1632,16 @@ Route::group([
     Route::get('proyecciones', [App\Http\Controllers\Superdashboard\Services\SuperdashboardController::class, 'getProyecciones']);
 });
 
+// R-00000755: costos prestacionales por obra social, tipo de prestación y prestador (copia del de OSPF)
+Route::group([
+    'middleware' => ['jwt.verify'],
+    'prefix' => '/v1/costos-prestacionales'
+], function () {
+    Route::get('filtros', [App\Http\Controllers\CostosPrestacionales\Services\CostosPrestacionalesController::class, 'getFiltros']);
+    Route::get('resumen', [App\Http\Controllers\CostosPrestacionales\Services\CostosPrestacionalesController::class, 'getResumen']);
+    Route::get('exportar', [App\Http\Controllers\CostosPrestacionales\Services\CostosPrestacionalesController::class, 'getExportar']);
+});
+
 
 Route::group([
     'middleware' => ['jwt.verify'],
