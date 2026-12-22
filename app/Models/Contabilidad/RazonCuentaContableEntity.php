@@ -30,6 +30,7 @@ class RazonCuentaContableEntity extends Model
     const TIPO_VENTA_RET_IIBB_CABA = 'VENTA_RET_IIBB_CABA'; // varchar 20: entra justo (19)
     const TIPO_VENTA_ANTICIPO = 'VENTA_ANTICIPO';
     const TIPO_VENTA_VALORES_DEP = 'VENTA_VALORES_DEP'; // cheques / eCheq recibidos sin depositar (columna varchar 20)
+    const TIPO_VENTA_OTROS_ING = 'VENTA_OTROS_ING';     // R-00000731: orden de cobranza sin factura
 
     protected $fillable = [
         'id_razon',

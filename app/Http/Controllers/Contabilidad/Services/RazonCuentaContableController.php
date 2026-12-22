@@ -39,6 +39,7 @@ class RazonCuentaContableController extends Controller
             ] : []),
             ['grupo' => 'Ventas', 'tipo' => RazonCuentaContableEntity::TIPO_VENTA_ANTICIPO, 'descripcion' => 'Anticipos de clientes', 'uso' => 'Cobro de más / anticipo aplicado'],
             ['grupo' => 'Ventas', 'tipo' => RazonCuentaContableEntity::TIPO_VENTA_VALORES_DEP, 'descripcion' => 'Valores a depositar', 'uso' => 'Cheques / eCheq recibidos sin depositar'],
+            ['grupo' => 'Ventas', 'tipo' => RazonCuentaContableEntity::TIPO_VENTA_OTROS_ING, 'descripcion' => 'Otros ingresos', 'uso' => 'Orden de cobranza sin factura'],
         ];
         foreach (ConceptosBancarios::catalogo() as $c) {
             if ($c['tipo']) {

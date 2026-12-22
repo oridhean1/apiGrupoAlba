@@ -485,6 +485,10 @@ class AsientoContableRepository
         if ($o['excedente'] > 0) {
             $lineas[] = [$this->obtenerCuentaVentaByRazon($o['id_razon'], RazonCuentaContableEntity::TIPO_VENTA_ANTICIPO), 0, $o['excedente'], 'Anticipo de cliente', null];
         }
+        // Cobro sin factura (R-00000731): lo cobrado es ingreso, no anticipo.
+        if (($o['otros_ingresos'] ?? 0) > 0) {
+            $lineas[] = [$this->obtenerCuentaVentaByRazon($o['id_razon'], RazonCuentaContableEntity::TIPO_VENTA_OTROS_ING), 0, $o['otros_ingresos'], 'Otros ingresos (cobro sin factura)', null];
+        }
 
         $debe = round(array_sum(array_column($lineas, 1)), 2);
         $haber = round(array_sum(array_column($lineas, 2)), 2);

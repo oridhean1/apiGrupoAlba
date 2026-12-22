@@ -73,7 +73,11 @@ class TesIngOrdenCobranzaController extends Controller
             // recibo de una orden anulada tiene que mostrar lo que fue, no "todo a cuenta".
             $total = round($d['medios']->sum('importe') + $d['retenciones']->sum('importe') + $d['anticipos']->sum('importe'), 2);
             $aplicado = round($d['imputaciones']->sum('importe'), 2);
-            $totales = ['total_imputable' => $total, 'excedente' => round(max(0, $total - $aplicado), 2)];
+            $sobrante = round(max(0, $total - $aplicado), 2);
+            // Sin factura (R-00000731): lo cobrado es ingreso, no "a cuenta".
+            $totales = $o->sin_factura
+                ? ['total_imputable' => $total, 'excedente' => 0, 'otros_ingresos' => $sobrante]
+                : ['total_imputable' => $total, 'excedente' => $sobrante, 'otros_ingresos' => 0];
 
             $razon = DB::table('tb_razones_sociales')->where('id_razon', $o->id_razon)->first();
             $pdf = Pdf::loadView('tesoreria.recibo_cobranza', [
@@ -86,6 +90,7 @@ class TesIngOrdenCobranzaController extends Controller
                 'anticipos' => $d['anticipos'],
                 'imputaciones' => $d['imputaciones'],
                 'totales' => $totales,
+                'sin_factura' => (bool) $o->sin_factura,
                 'observaciones' => $o->observaciones,
                 'anulada' => $o->id_estado == TesIngOrdenCobranzaRepository::ANULADA,
                 'fecha_anula' => $o->fecha_anula ? Carbon::parse($o->fecha_anula)->format('d/m/Y') : null,

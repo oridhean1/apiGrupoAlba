@@ -17,6 +17,7 @@ class TesIngOrdenCobranzaEntity extends Model
         'fecha_cobro',
         'id_estado',
         'saldo_anticipo',
+        'sin_factura',
         'observaciones',
         'id_asiento_contable',
         'id_asiento_anulacion',

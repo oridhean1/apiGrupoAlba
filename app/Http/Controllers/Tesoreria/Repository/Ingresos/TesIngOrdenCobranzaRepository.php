@@ -144,7 +144,7 @@ class TesIngOrdenCobranzaRepository
             ->limit(500)
             ->get([
                 'o.id_orden_cobranza', 'o.numero', 'o.fecha_cobro', 'o.id_estado', 'e.descripcion as estado', 'e.name_class',
-                'o.saldo_anticipo', 'o.id_razon', 'o.id_cliente', 'r.razon_social as razon', 'cl.razon_social as cliente', 'cl.cuit',
+                'o.saldo_anticipo', 'o.sin_factura', 'o.id_razon', 'o.id_cliente', 'r.razon_social as razon', 'cl.razon_social as cliente', 'cl.cuit',
                 DB::raw('(SELECT COALESCE(SUM(importe),0) FROM tb_tes_ing_orden_medio m WHERE m.id_orden_cobranza = o.id_orden_cobranza) AS importe_acreditado'),
                 DB::raw('(SELECT COALESCE(SUM(importe),0) FROM tb_tes_ing_imputacion i WHERE i.id_orden_cobranza = o.id_orden_cobranza AND i.anulado = 0) AS importe_aplicado'),
             ]);
@@ -212,6 +212,7 @@ class TesIngOrdenCobranzaRepository
                 'id_cliente' => $d['id_cliente'] ?? null,
                 'fecha_cobro' => $d['fecha_cobro'] ?? null,
                 'observaciones' => $d['observaciones'] ?? null,
+                'sin_factura' => !empty($d['sin_factura']) ? 1 : 0,
             ]);
             if ($id) {
                 $orden->cod_usuario_modifica = $this->user->cod_usuario;
@@ -369,6 +370,7 @@ class TesIngOrdenCobranzaRepository
                 'anticipos_aplicados' => $t['anticipos'],
                 'aplicado' => $t['aplicado'],
                 'excedente' => $t['excedente'],
+                'otros_ingresos' => $t['otros_ingresos'],
             ], $periodo);
 
             $orden->id_asiento_contable = $asiento->id_asiento_contable;
@@ -572,6 +574,17 @@ class TesIngOrdenCobranzaRepository
             $e[] = 'La razón social no tiene configurada la cuenta de anticipos de clientes.';
         }
 
+        // Cobro sin factura (R-00000731): todo va a Otros ingresos; no se mezcla con facturas ni anticipos.
+        if ($orden->sin_factura) {
+            if ($anticipos) $e[] = 'Un cobro sin factura no puede usar anticipos.';
+            if (collect($d['imputaciones'] ?? [])->contains(fn($i) => (float) ($i['importe'] ?? 0) > 0)) {
+                $e[] = 'Un cobro sin factura no se aplica a facturas.';
+            }
+            if (!$this->tieneCuenta($orden->id_razon, RazonCuentaContableEntity::TIPO_VENTA_OTROS_ING)) {
+                $e[] = 'La razón social no tiene configurada la cuenta de Otros ingresos. Por favor contacte con Contabilidad.';
+            }
+        }
+
         foreach ($d['imputaciones'] ?? [] as $i) {
             if ((float) ($i['importe'] ?? 0) <= 0) continue;
             $c = DB::table('tb_tes_ing_comprobante as c')
@@ -611,6 +624,9 @@ class TesIngOrdenCobranzaRepository
         $ant = (float) TesIngAnticipoAplicacionEntity::where('id_orden_cobranza', $idOrden)->where('anulado', 0)->sum('importe');
         $apl = (float) TesIngImputacionEntity::where('id_orden_cobranza', $idOrden)->where('anulado', 0)->sum('importe');
         $total = round($medios + $ret + $ant, 2);
+        // Sin factura (R-00000731): lo cobrado es ingreso, no queda anticipo.
+        $sinFactura = (bool) TesIngOrdenCobranzaEntity::where('id_orden_cobranza', $idOrden)->value('sin_factura');
+        $sobrante = round(max(0, $total - $apl), 2);
 
         return [
             'acreditado' => round($medios, 2),
@@ -619,7 +635,8 @@ class TesIngOrdenCobranzaRepository
             'anticipos' => round($ant, 2),
             'total_imputable' => $total,
             'aplicado' => round($apl, 2),
-            'excedente' => round(max(0, $total - $apl), 2),
+            'excedente' => $sinFactura ? 0.0 : $sobrante,
+            'otros_ingresos' => $sinFactura ? $sobrante : 0.0,
         ];
     }
 
