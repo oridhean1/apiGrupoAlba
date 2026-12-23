@@ -33,7 +33,7 @@ class LibroDiarioController extends Controller
                 $dtListaData[] = array(
                     'id_asiento_contable' => $value->id_asiento_contable,
                     'periodo_contable' => $value->periodoContable->periodo,
-                    'fecha' => $value->fecha_asiento,
+                    'fecha' => $value->fecha_asiento?->toDateString(), // texto: el Carbon viajaba como UTC y el front mostraba un día menos
                     'numero' => $value->numero,
                     'leyenda' => $value->asiento_leyenda,
                     'cuentas' => $detalle
@@ -68,7 +68,7 @@ class LibroDiarioController extends Controller
                 $dtListaData[] = array(
                     'id_asiento_contable' => $value->id_asiento_contable,
                     'periodo_contable' => $value->periodoContable->periodo,
-                    'fecha' => $value->fecha_asiento,
+                    'fecha' => $value->fecha_asiento?->toDateString(), // texto: el Carbon viajaba como UTC y el front mostraba un día menos
                     'numero' => $value->numero,
                     'leyenda' => $value->asiento_leyenda,
                     'cuentas' => $detalle
@@ -117,7 +117,7 @@ class LibroDiarioController extends Controller
 
                 $asientos[] = [
                     'id_asiento_contable' => $value->id_asiento_contable,
-                    'fecha' => $value->fecha_asiento,
+                    'fecha' => $value->fecha_asiento?->toDateString(), // texto: el Carbon viajaba como UTC y el front mostraba un día menos
                     'numero' => $value->numero,
                     'leyenda' => $value->asiento_leyenda,
                     'cuentas' => $detalle,
