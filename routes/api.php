@@ -968,6 +968,14 @@ Route::group([
     Route::get('show-iva-prestador/{cuit}', [App\Http\Controllers\liquidaciones\LiquidacionesFacturaController::class, 'getIvaPrestador']);
 
     Route::post('download-file-debito_liquidaciones', [App\Http\Controllers\liquidaciones\DebitoInternoController::class, 'getDownloadDebitoLiquidacion']);
+
+    // R-00000766: Indicadores de Liquidaciones (copiado de OSPF)
+    Route::get('indicadores', [App\Http\Controllers\IndicadoresLiquidaciones\Services\IndicadoresLiquidacionesController::class, 'getInforme']);
+    Route::get('indicadores/facturas', [App\Http\Controllers\IndicadoresLiquidaciones\Services\IndicadoresLiquidacionesController::class, 'getFacturas']);
+    Route::get('indicadores/economico', [App\Http\Controllers\IndicadoresLiquidaciones\Services\IndicadoresLiquidacionesController::class, 'getEconomico']);
+    Route::get('indicadores/demanda', [App\Http\Controllers\IndicadoresLiquidaciones\Services\IndicadoresLiquidacionesController::class, 'getDemanda']);
+    Route::get('indicadores/gestion', [App\Http\Controllers\IndicadoresLiquidaciones\Services\IndicadoresLiquidacionesController::class, 'getGestion']);
+    Route::get('indicadores/catalogos', [App\Http\Controllers\IndicadoresLiquidaciones\Services\IndicadoresLiquidacionesController::class, 'getCatalogos']);
 });
 
 Route::group([

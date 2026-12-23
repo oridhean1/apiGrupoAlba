@@ -17,7 +17,7 @@ class IndicadoresInternacionesController extends Controller
     // Perfiles (tb_perfiles.cod_perfil) con acceso: Administrador
     private const PERFILES = [2];
     // Auditor: solo el censo
-    private const PERFILES_CENSO = [5];
+    private const PERFILES_CENSO = [];
     private const DIAS_PROLONGADA = 15;
 
     private $repository;
