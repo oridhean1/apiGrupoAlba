@@ -1344,7 +1344,6 @@ Route::group(
         Route::post('instrumentos-pago/confirmar-emision', [App\Http\Controllers\Tesoreria\Services\TesInstrumentoPagoController::class, 'getConfirmarEmision']);  // Confirmar TODOS los numeros de la OP
         Route::put('instrumentos-pago/{idPago}/forma-pago', [App\Http\Controllers\Tesoreria\Services\TesInstrumentoPagoController::class, 'getCambiarFormaPago']);  // Forma de pago por instrumento
         Route::put('instrumentos-pago/{idPago}/numero', [App\Http\Controllers\Tesoreria\Services\TesInstrumentoPagoController::class, 'getGuardarNumero']);  // Guardar un numero como borrador
-        Route::post('instrumentos-pago/{idPago}/acreditar', [App\Http\Controllers\Tesoreria\Services\TesInstrumentoPagoController::class, 'getAcreditar']);  // Acreditar (desde conciliacion)
         Route::post('instrumentos-pago/{idPago}/rechazar', [App\Http\Controllers\Tesoreria\Services\TesInstrumentoPagoController::class, 'getRechazar']);  // Rechazar (carga MANUAL del usuario)
         Route::put('instrumentos-pago/{idPago}/editar', [App\Http\Controllers\Tesoreria\Services\TesInstrumentoPagoController::class, 'getEditarAbono']);  // Corregir cuenta y/o monto de un pago sin emitir
         Route::post('instrumentos-pago/{idPago}/anular', [App\Http\Controllers\Tesoreria\Services\TesInstrumentoPagoController::class, 'getAnularAbono']);  // Anular un pago sin emitir: su fecha vuelve al plan
