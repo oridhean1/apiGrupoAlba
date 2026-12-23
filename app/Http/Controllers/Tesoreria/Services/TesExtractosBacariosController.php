@@ -12,6 +12,7 @@ use Illuminate\Http\Request;
 use Illuminate\Routing\Controller;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 use Maatwebsite\Excel\Facades\Excel;
 
 class TesExtractosBacariosController extends Controller
@@ -218,8 +219,24 @@ class TesExtractosBacariosController extends Controller
         }
     }
 
-    public function getFiltrar(Request $request, TesExtractoBancariosRepository $repoExtracto)
+    public function getFiltrar(Request $request, TesExtractoBancariosRepository $repoExtracto, TesConciliacionMatchingRepository $matching)
     {
+        // Reintento: el matching corría sólo al importar, así que un eCheq emitido (o con su número
+        // cargado) después de la carga no se sugería hasta acreditarlo a mano (minuta 23/12, punto 2).
+        // Se re-corre sobre las líneas SIN candidato de la razón: las SUGERIDO no se tocan. Es una
+        // sugerencia —la confirmación sigue siendo manual—, así que si falla se loguea y se lista igual.
+        if ($request->id_razon) {
+            try {
+                $ids = TesExtractosBancariosEntity::where('id_razon', $request->id_razon)
+                    ->where('estado_conciliacion', 'PENDIENTE')->pluck('id_extracto')->all();
+                if ($ids) {
+                    DB::transaction(fn() => $matching->ejecutarMatching($ids));
+                }
+            } catch (\Throwable $th) {
+                Log::warning('Reintento de matching al abrir el visor: ' . $th->getMessage());
+            }
+        }
+
         return response()->json($repoExtracto->findByList(
             $request->desde,
             $request->hasta,

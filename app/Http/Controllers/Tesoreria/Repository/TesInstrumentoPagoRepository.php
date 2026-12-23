@@ -54,6 +54,9 @@ class TesInstrumentoPagoRepository
     const RECHAZADO         = 5;
     const ANULADO           = 6;
 
+    /** Días desde la fecha pactada tras los cuales un eCheq sin acreditar requiere revisión (doc. eCheqs diferidos, punto 3). */
+    const DIAS_REVISION_ECHEQ = 30;
+
     /**
      * `tb_tes_formas_pago`: 7 = eCheq. Verificado en las DOS bases el 2026-09-03 — los catálogos
      * de formas de pago y de estado de instrumento coinciden id por id entre Alba y OSV.
@@ -1687,6 +1690,7 @@ class TesInstrumentoPagoRepository
         $desde = $extra['desde'] ?? null;
         $hasta = $extra['hasta'] ?? null;
         $tipo = in_array($extra['tipo'] ?? null, ['PRESTADOR', 'PROVEEDOR'], true) ? $extra['tipo'] : null;
+        $hoy = \Carbon\Carbon::now('America/Argentina/Buenos_Aires')->toDateString();
 
 
         return TesPagosParciales::query()
@@ -1725,6 +1729,15 @@ class TesInstrumentoPagoRepository
                 // estaba confirmada no hereda ese permiso. (2026-09-10, OPA-1120)
                 // Desde el 2026-10-28 "confirmado" = EJECUTADO (comprobante subido).
                 DB::raw('CASE WHEN tb_tes_pago_parcial.fecha_ejecucion IS NULL THEN 0 ELSE 1 END AS pago_confirmado'),
+                // Tab "eCheqs diferidos" de Conciliación (R-00000722 p.15, minuta 23/12): días desde la
+                // fecha pactada; pasados 30 sin acreditar, el eCheq requiere revisión manual.
+                'tb_tes_pago_parcial.fecha_ejecucion',
+                DB::raw("DATEDIFF(" . DB::getPdo()->quote($hoy) . ", tb_tes_pago_parcial.fecha_emision_echeq) AS dias_transcurridos"),
+                DB::raw("CASE WHEN tb_tes_pago_parcial.id_estado_instrumento = " . self::EMITIDO . "
+                    AND DATEDIFF(" . DB::getPdo()->quote($hoy) . ", tb_tes_pago_parcial.fecha_emision_echeq) > " . self::DIAS_REVISION_ECHEQ . " THEN 1 ELSE 0 END AS requiere_revision"),
+                // ¿Hay una línea del extracto que lo sugiere, pendiente de confirmar en el visor?
+                DB::raw("(SELECT MAX(m.id_extracto_bancario) FROM tb_tes_conciliacion_matcheo m
+                    WHERE m.id_pago_parcial = tb_tes_pago_parcial.id_pago_parcial AND m.estado = 0) AS id_extracto_sugerido"),
             ])
             ->join('tb_tes_pago', 'tb_tes_pago.id_pago', '=', 'tb_tes_pago_parcial.id_pago')
             ->join('tb_tes_orden_pago', 'tb_tes_orden_pago.id_orden_pago', '=', 'tb_tes_pago.id_orden_pago')
@@ -1754,6 +1767,8 @@ class TesInstrumentoPagoRepository
             ->when($numeroEcheq !== '', fn($q) => $q->where(fn($w) => $w->where('tb_tes_pago_parcial.numero_echeq', 'LIKE', "%{$numeroEcheq}%")
                 ->orWhere('tb_tes_pago_parcial.num_cheque', 'LIKE', "%{$numeroEcheq}%")))
             ->when($estado === 'por_acreditar', fn($q) => $q->where('tb_tes_pago_parcial.id_estado_instrumento', self::EMITIDO))
+            ->when($estado === 'revision', fn($q) => $q->where('tb_tes_pago_parcial.id_estado_instrumento', self::EMITIDO)
+                ->whereRaw('DATEDIFF(?, tb_tes_pago_parcial.fecha_emision_echeq) > ?', [$hoy, self::DIAS_REVISION_ECHEQ]))
             ->when($estado === 'acreditado', fn($q) => $q->where('tb_tes_pago_parcial.id_estado_instrumento', self::ACREDITADO))
             ->when($estado === 'sin_numero', fn($q) => $q->where('tb_tes_pago_parcial.id_estado_instrumento', self::EMITIDO)
                 ->where(fn($w) => $w->where('tb_tes_pago_parcial.numero_provisorio', 1)
