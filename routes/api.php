@@ -134,6 +134,10 @@ Route::group([
 ], function () {
     Route::post('saveSuperintendencia', [App\Http\Controllers\SuperIntendencia\Services\SuperIntendenciaImportarPadronController::class, 'getImportarPadron']);
     Route::get('ListaSuperPadron', [App\Http\Controllers\SuperPadronController::class, 'getListSuperPadron']);
+    // R-00000765: mapa demográfico (solo Administrador)
+    Route::get('MapaDemograficoPeriodos', [App\Http\Controllers\SuperIntendencia\Services\MapaDemograficoController::class, 'getPeriodos']);
+    Route::get('MapaDemografico', [App\Http\Controllers\SuperIntendencia\Services\MapaDemograficoController::class, 'getMapaDemografico']);
+    Route::get('ExportarMapaDemografico', [App\Http\Controllers\SuperIntendencia\Services\MapaDemograficoController::class, 'getExportarExcel']);
 });
 
 Route::group([
