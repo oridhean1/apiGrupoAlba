@@ -241,7 +241,7 @@ class LibroMayorRepository
                 return [
                     'id_asiento_contable_detalle' => $m->id_asiento_contable_detalle,
                     'id_asiento_contable' => $m->id_asiento_contable,
-                    'fecha_asiento' => $asiento ? (string) $asiento->fecha_asiento : null,
+                    'fecha_asiento' => $asiento ? $asiento->fecha_asiento?->toDateString() : null,
                     'numero' => $asiento ? $asiento->numero : null,
                     'asiento_modelo' => $asiento ? $asiento->asiento_modelo : null,
                     'asiento_leyenda' => $asiento ? $asiento->asiento_leyenda : null,

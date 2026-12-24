@@ -270,7 +270,7 @@ class TesConciliacionMatchingRepository
             ->orderByDesc('id_movimiento')
             ->first();
         if (!$mov) {
-            throw new \Exception('El eCheq no dejó su débito en la cuenta (es del circuito anterior): acreditalo a mano y conciliá la línea contra el movimiento del pago.');
+            throw new \Exception('El eCheq no dejó su débito en la cuenta (es del circuito anterior). La pantalla Acreditar ya no existe (minuta 23/12): avisá a Sistemas para regularizarlo.');
         }
 
         return $mov->id_movimiento;

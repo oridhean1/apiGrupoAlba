@@ -84,7 +84,7 @@ class BalanceRepository
                 return [
                     'id_asiento_contable_detalle' => $m->id_asiento_contable_detalle,
                     'id_asiento_contable' => $m->id_asiento_contable,
-                    'fecha_asiento' => $asiento->fecha_asiento ?? null,
+                    'fecha_asiento' => $asiento?->fecha_asiento?->toDateString(),
                     'numero' => $asiento->numero ?? null,
                     'asiento_modelo' => $asiento->asiento_modelo ?? null,
                     'asiento_leyenda' => $asiento->asiento_leyenda ?? null,

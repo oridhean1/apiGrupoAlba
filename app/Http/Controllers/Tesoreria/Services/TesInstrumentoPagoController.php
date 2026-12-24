@@ -226,37 +226,10 @@ class TesInstrumentoPagoController extends Controller
     }
 
     /**
-     * POST /v1/tesoreria/instrumentos-pago/{idPago}/acreditar
-     * Body: { fecha_acreditacion }
-     */
-    public function getAcreditar(Request $request, $idPago)
-    {
-        try {
-            $fecha = $request->input('fecha_acreditacion');
-
-            if (!$fecha) {
-                return response()->json(['message' => 'fecha_acreditacion es requerida'], 422);
-            }
-
-            $pago = $this->repository->marcarAcreditado($idPago, $fecha, $this->opaRepository);
-
-            return response()->json([
-                'message' => 'eCheq acreditado',
-                'data'    => $pago,
-            ], 200);
-        } catch (QueryException $e) {
-            Log::error('Error acreditar eCheq: ' . $e->getMessage());
-            return response()->json(['message' => 'Error al acreditar el eCheq'], 500);
-        } catch (\Exception $e) {
-            return response()->json(['message' => $e->getMessage()], 409);
-        }
-    }
-
-    /**
      * POST /v1/tesoreria/instrumentos-pago/{idPago}/rechazar
      * Body: { motivo_rechazo }
      *
-     * Carga MANUAL del rechazo: no llega desde la conciliación bancaria.
+     * Carga MANUAL del rechazo, desde Conciliación › eCheqs diferidos (minuta 23/12).
      */
     public function getRechazar(Request $request, $idPago)
     {

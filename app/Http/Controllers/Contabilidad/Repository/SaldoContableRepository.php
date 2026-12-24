@@ -109,7 +109,7 @@ class SaldoContableRepository
                     'asiento_contable' => [
                         'id_asiento_contable' => $detalle->asientoContable->id_asiento_contable ?? null,
                         'id_tipo_asiento' => $detalle->asientoContable->id_tipo_asiento ?? null,
-                        'fecha_asiento' => $detalle->asientoContable->fecha_asiento ?? null,
+                        'fecha_asiento' => $detalle->asientoContable?->fecha_asiento?->toDateString(),
                         'asiento_modelo' => $detalle->asientoContable->asiento_modelo ?? null,
                         'asiento_leyenda' => $detalle->asientoContable->asiento_leyenda ?? null,
                         'asiento_observaciones' => $detalle->asientoContable->asiento_observaciones ?? null,
@@ -143,7 +143,7 @@ class SaldoContableRepository
                 'total_haber' => number_format($detallesRaw->sum('monto_haber'), 2, '.', ''),
                 'saldo_neto' => number_format($detallesRaw->sum('monto_debe') - $detallesRaw->sum('monto_haber'), 2, '.', ''),
                 'cantidad_movimientos' => $detallesRaw->count(),
-                'fecha_ultimo_movimiento' => $detallesRaw->first()->asientoContable->fecha_asiento ?? null
+                'fecha_ultimo_movimiento' => $detallesRaw->first()?->asientoContable?->fecha_asiento?->toDateString()
             ]
         ];
 
