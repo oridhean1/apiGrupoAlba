@@ -13,7 +13,8 @@ use Illuminate\Support\Facades\Log;
  *
  * Las dos rutas reciben el mismo archivo: `previsualizar` no graba nada; `confirmar` lo vuelve a
  * leer y valida de nuevo antes de grabar (no se confía en el resultado de la vista previa).
- * `asociaciones`: JSON {fila: id_comprobante | "fila:N"} con la factura de cada NC/ND.
+ * `asociaciones`: JSON {fila: ref | [{ref, importe}, ...]} con las facturas de cada NC/ND, donde
+ * ref = id_comprobante | "fila:N".
  */
 class TesIngComprobantesController extends Controller
 {

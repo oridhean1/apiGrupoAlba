@@ -140,6 +140,7 @@ class TesIngClienteRepository
 
         $nro = fn($pv, $n) => sprintf('%05d-%08d', $pv, $n);
         $imputadasAlImportar = $this->imputacionesDeImportacionNc($idRazon, $idCliente);
+        $facturasNd = $this->facturasDeNotasDebito($idRazon, $idCliente);
         $movs = [];
         foreach ($comprobantes as $c) {
             $esNc = $c->clase === 'NC';
@@ -151,13 +152,17 @@ class TesIngClienteRepository
                 : ($c->id_comprobante_asociado
                     ? 'Aplica a ' . optional($comprobantes->firstWhere('id_comprobante', $c->id_comprobante_asociado), fn($f) => "{$f->clase} {$nro($f->punto_venta, $f->numero)}")
                     : '');
+            // ND: a qué facturas corresponde (informativo, R-00000762).
+            $correspondeA = ($facturasNd[$c->id_comprobante] ?? collect())
+                ->map(fn($i) => "FC {$nro($i->punto_venta, $i->numero)}" . ($i->importe !== null ? ' (' . number_format((float) $i->importe, 2, ',', '.') . ')' : ''))
+                ->implode(', ');
             $movs[] = [
                 'fecha' => $c->fecha_emision,
                 'tipo' => $c->clase,
                 'comprobante' => "{$c->descripcion} {$nro($c->punto_venta, $c->numero)}",
                 'detalle' => $esNc
                     ? trim($aplicaA . ((float) $c->saldo > 0 ? ' · saldo a favor ' . number_format((float) $c->saldo, 2, ',', '.') : ''), ' ·')
-                    : 'Saldo ' . number_format((float) $c->saldo, 2, ',', '.'),
+                    : 'Saldo ' . number_format((float) $c->saldo, 2, ',', '.') . ($correspondeA ? " · Corresponde a {$correspondeA}" : ''),
                 'debe' => $esNc ? 0 : (float) $c->importe_total,
                 'haber' => $esNc ? (float) $c->importe_total : 0,
                 'orden' => 1,
@@ -255,6 +260,23 @@ class TesIngClienteRepository
             ->orderBy('i.id_imputacion')
             ->get(['i.id_comprobante_nc', 'i.importe', 't.clase', 'f.punto_venta', 'f.numero'])
             ->groupBy('id_comprobante_nc');
+    }
+
+    /**
+     * Facturas a las que corresponde cada ND, agrupadas por ND (R-00000762). Las ND importadas antes
+     * de ese cambio sólo tienen `id_comprobante_asociado`: salen con esa factura y sin importe.
+     */
+    private function facturasDeNotasDebito($idRazon, $idCliente)
+    {
+        return DB::table('tb_tes_ing_comprobante as nd')
+            ->join('tb_tes_ing_tipo_comprobante as t', 't.id_tipo_comprobante', '=', 'nd.id_tipo_comprobante')
+            ->leftJoin('tb_tes_ing_nd_factura as i', 'i.id_comprobante_nd', '=', 'nd.id_comprobante')
+            ->join('tb_tes_ing_comprobante as f', 'f.id_comprobante', '=', DB::raw('COALESCE(i.id_comprobante, nd.id_comprobante_asociado)'))
+            ->where('nd.id_razon', $idRazon)->where('nd.id_cliente', $idCliente)
+            ->where('t.clase', 'ND')
+            ->orderBy('i.id_nd_factura')
+            ->get(['nd.id_comprobante as id_nd', 'i.importe', 'f.punto_venta', 'f.numero'])
+            ->groupBy('id_nd');
     }
 
     /** Saldo a favor de NC usado en otras facturas (no lo imputado al importarla): se puede deshacer. */

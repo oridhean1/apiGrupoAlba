@@ -11,6 +11,7 @@ use App\Models\Tesoreria\Ingresos\TesIngClienteEntity;
 use App\Models\Tesoreria\Ingresos\TesIngComprobanteEntity;
 use App\Models\Tesoreria\Ingresos\TesIngImportacionEntity;
 use App\Models\Tesoreria\Ingresos\TesIngImputacionEntity;
+use App\Models\Tesoreria\Ingresos\TesIngNotaDebitoFacturaEntity;
 use Exception;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Auth;
@@ -27,6 +28,7 @@ use Illuminate\Support\Facades\DB;
  * `$asociaciones` = [fila => ref] con ref = id_comprobante | 'fila:N' ('fila:N' = una factura del
  * mismo archivo). Una NC puede repartirse entre varias facturas (R-00000712): entonces llega
  * [fila => [['ref' => ..., 'importe' => ...], ...]] con el monto que el usuario asigna a cada una.
+ * Una ND llega con el mismo formato (R-00000762), pero su reparto es informativo: no toca saldos.
  */
 class TesIngComprobanteRepository
 {
@@ -77,8 +79,10 @@ class TesIngComprobanteRepository
             $clientes = [];
             $idPorFila = [];
 
-            // Las facturas primero: una NC del mismo archivo puede apuntar a una de ellas.
-            usort($validas, fn($a, $b) => ($a['clase'] === 'NC') <=> ($b['clase'] === 'NC'));
+            // Primero las facturas, después las ND y al final las NC: una ND del mismo archivo puede
+            // apuntar a una factura, y una NC a cualquiera de las dos.
+            $orden = ['FC' => 0, 'ND' => 1, 'NC' => 2];
+            usort($validas, fn($a, $b) => $orden[$a['clase']] <=> $orden[$b['clase']]);
 
             foreach ($validas as $f) {
                 $idCliente = $clientes[$f['cuit_receptor']] ??= $this->clienteParaCuit($f);
@@ -109,11 +113,18 @@ class TesIngComprobanteRepository
                 ]);
                 $idPorFila[$f['fila']] = $comprobante->id_comprobante;
 
+                $lineas = array_map(fn($i) => [
+                    'id_comprobante' => str_starts_with($i['ref'], 'fila:') ? $idPorFila[(int) substr($i['ref'], 5)] : (int) $i['ref'],
+                    'importe' => $i['importe'],
+                ], $f['imputaciones'] ?? []);
+
                 if ($f['clase'] === 'NC') {
-                    $this->aplicarNotaCredito($comprobante, array_map(fn($i) => [
-                        'id_comprobante' => str_starts_with($i['ref'], 'fila:') ? $idPorFila[(int) substr($i['ref'], 5)] : (int) $i['ref'],
-                        'importe' => $i['importe'],
-                    ], $f['imputaciones']));
+                    $this->aplicarNotaCredito($comprobante, $lineas);
+                } elseif ($f['clase'] === 'ND') {
+                    // Informativo (R-00000762): no cambia el saldo de la ND ni el de las facturas.
+                    foreach ($lineas as $l) {
+                        TesIngNotaDebitoFacturaEntity::create(['id_comprobante_nd' => $comprobante->id_comprobante] + $l);
+                    }
                 }
 
                 $asiento = $this->asientos->crearAsientoComprobanteVenta([
@@ -487,8 +498,8 @@ class TesIngComprobanteRepository
 
     /**
      * NC (obligatoria) y ND (opcional): la factura asociada tiene que ser del mismo cliente, razón y
-     * letra, con o sin saldo. La NC también puede aplicar a una ND (R-00000735); la ND, sólo a una
-     * factura. Si la NC supera el saldo (descontando otras NC del archivo a la misma), el excedente
+     * letra, con o sin saldo. La NC también puede aplicar a una ND (R-00000735); la ND, sólo a
+     * facturas (una o varias, R-00000762). Si la NC supera el saldo (descontando otras NC del archivo a la misma), el excedente
      * queda como saldo a favor en la NC.
      */
     private function resolverAsociaciones(array $filas, $idRazon, array $asociaciones): array
@@ -545,22 +556,79 @@ class TesIngComprobanteRepository
                 continue;
             }
 
-            // ND: una sola factura, opcional.
-            $ref = isset($asociaciones[$f['fila']]) && !is_array($asociaciones[$f['fila']]) ? (string) $asociaciones[$f['fila']] : null;
-            if ($ref === null || $ref === '') {
-                continue;
-            }
-
-            $elegida = collect($f['candidatas'])->firstWhere('ref', $ref);
-            if (!$elegida) {
-                $f['errores'][] = 'La factura elegida no es del mismo cliente, razón social y letra.';
-                continue;
-            }
-
-            $this->asociarFactura($f, $ref);
+            $this->resolverFacturasNd($f, $asociaciones[$f['fila']] ?? null);
         }
+        unset($f);
+
+        // Una ND del archivo que quedó observada no se graba: la NC que le aplica tampoco puede.
+        $observadas = array_column(array_filter($filas, fn($f) => $f['clase'] === 'ND' && !empty($f['errores'])), 'descripcion', 'fila');
+        foreach ($filas as &$f) {
+            if ($f['clase'] !== 'NC') {
+                continue;
+            }
+            foreach ($f['imputaciones'] ?? [] as $i) {
+                $fila = str_starts_with($i['ref'], 'fila:') ? (int) substr($i['ref'], 5) : null;
+                if ($fila !== null && isset($observadas[$fila])) {
+                    $f['errores'][] = "{$observadas[$fila]} (fila {$fila}) está observada: hay que corregirla para poder aplicarle esta NC.";
+                }
+            }
+        }
+        unset($f);
 
         return $filas;
+    }
+
+    /**
+     * Facturas a las que corresponde una ND y cuánto va a cada una (R-00000762). Opcional, y puede
+     * quedar una parte sin asignar. `$valor` es una ref (una factura: toda la ND) o [['ref', 'importe'], ...].
+     *
+     * A diferencia de la NC es informativo: la ND se cobra aparte con su propio saldo, así que no se
+     * mira ni se descuenta el saldo de las facturas.
+     */
+    private function resolverFacturasNd(array &$f, $valor): void
+    {
+        $f['imputaciones'] = [];
+        $plata = fn($n) => number_format($n, 2, ',', '.');
+
+        $lineas = is_array($valor)
+            ? array_values(array_filter($valor, fn($l) => is_array($l) && trim((string) ($l['ref'] ?? '')) !== ''))
+            : (trim((string) $valor) !== '' ? [['ref' => (string) $valor, 'importe' => $f['importe_total']]] : []);
+
+        $errores = [];
+        $imputaciones = [];
+        foreach ($lineas as $l) {
+            $ref = (string) $l['ref'];
+            $elegida = collect($f['candidatas'])->firstWhere('ref', $ref);
+            if (!$elegida) {
+                $errores[] = 'La factura elegida no es del mismo cliente, razón social y letra.';
+                continue;
+            }
+            if (isset($imputaciones[$ref])) {
+                $errores[] = "{$elegida['descripcion']} está elegida más de una vez.";
+                continue;
+            }
+            $importe = is_numeric($l['importe'] ?? null) ? round((float) $l['importe'], 2) : 0;
+            if ($importe <= 0) {
+                $errores[] = "Indicar un monto mayor a cero para {$elegida['descripcion']}.";
+                continue;
+            }
+            $imputaciones[$ref] = ['ref' => $ref, 'importe' => $importe];
+        }
+
+        $asignado = round(array_sum(array_column($imputaciones, 'importe')), 2);
+        if (empty($errores) && $asignado > $f['importe_total'] + 0.009) {
+            $errores[] = "Se asignan {$plata($asignado)} y la nota de débito es de {$plata($f['importe_total'])}.";
+        }
+
+        if ($errores) {
+            array_push($f['errores'], ...$errores);
+            return;
+        }
+
+        if ($imputaciones) {
+            $f['imputaciones'] = array_values($imputaciones);
+            $this->asociarFactura($f, $f['imputaciones'][0]['ref']);
+        }
     }
 
     /**
