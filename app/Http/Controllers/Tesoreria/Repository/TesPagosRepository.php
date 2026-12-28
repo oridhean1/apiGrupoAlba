@@ -56,6 +56,7 @@ class TesPagosRepository
         // cuantas cuotas. El monto y la forma de pago se deciden al emitir cada pago, que es
         // cuando Tesoreria sabe con que lo va a pagar. Ver 2026_09_04_101000. (2026-09-04)
         foreach ($params['cuotas'] as $cuotas) {
+            TesInstrumentoPagoRepository::validarFechaPactada($cuotas['fecha_probable_pago']);
             TesFechaProbablePagoEntity::create([
                 'fecha_registra' => $this->fechaActual,
                 'fecha_probable_pago' => $cuotas['fecha_probable_pago'],

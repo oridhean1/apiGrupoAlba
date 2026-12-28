@@ -425,12 +425,17 @@ class TestOrdenPagoRepository
             if (!empty($item['id_fecha_probable'])) {
                 $detalle = TesFechaProbablePagoEntity::find($item['id_fecha_probable']);
                 if ($detalle) {
+                    // Sólo si cambió: una fecha vieja mal cargada no tiene que trabar la edición.
+                    if (substr((string) $detalle->fecha_probable_pago, 0, 10) !== substr((string) $item['fecha_probable_pago'], 0, 10)) {
+                        TesInstrumentoPagoRepository::validarFechaPactada($item['fecha_probable_pago']);
+                    }
                     $detalle->fecha_probable_pago = $item['fecha_probable_pago'];
                     $detalle->orden_cuotas = $item['orden_cuotas'];
                     $detalle->update();
                 }
                 $idsFinales[] = $detalle->id_fecha_probable;
             } else {
+                TesInstrumentoPagoRepository::validarFechaPactada($item['fecha_probable_pago']);
                 $nuevo = TesFechaProbablePagoEntity::create([
                     'fecha_registra' => $item['fecha_registra'],
                     'fecha_probable_pago' => $item['fecha_probable_pago'],
@@ -1553,6 +1558,8 @@ class TestOrdenPagoRepository
         if ($fechas->unique()->count() !== $fechas->count()) {
             throw new \Exception('El cronograma tiene fechas repetidas. Cada fecha admite un solo pago: si hay que pagar dos veces el mismo día, va en una sola cuota por el total.');
         }
+
+        $fechas->each(fn($f) => TesInstrumentoPagoRepository::validarFechaPactada($f));
 
         // Se ordenan por fecha antes de numerar: el `orden_cuotas` tiene que reflejar el
         // calendario, no el orden en que el operador tipeó las filas.
