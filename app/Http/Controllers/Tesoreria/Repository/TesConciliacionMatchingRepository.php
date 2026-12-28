@@ -47,6 +47,26 @@ class TesConciliacionMatchingRepository
         ];
     }
 
+    /**
+     * Líneas SUGERIDO de la razón cuyo candidato ya no se puede confirmar: el movimiento se concilió
+     * (con otra línea o sin extracto) o el eCheq dejó de estar emitido (se acreditó con otra línea, se
+     * rechazó o se anuló). Hay que recalcularlas para que el visor no siga ofreciendo algo ya usado.
+     */
+    public function idsSugerenciasVencidas($idRazon): array
+    {
+        return TesExtractosBancariosEntity::where('id_razon', $idRazon)
+            ->where('estado_conciliacion', 'SUGERIDO')
+            ->whereIn('id_extracto', TesConciliacionMatcheoEntity::where('estado', 0)
+                ->where(fn($q) => $q
+                    ->whereIn('id_movimiento_interno', TesMovientosCuentaBancariaEntity::conciliado()->select('id_movimiento'))
+                    ->orWhereIn('id_pago_parcial', TesPagosParciales::where(fn($p) => $p
+                        ->whereNull('id_estado_instrumento')
+                        ->orWhere('id_estado_instrumento', '!=', TesInstrumentoPagoRepository::EMITIDO))
+                        ->select('id_pago_parcial')))
+                ->select('id_extracto_bancario'))
+            ->pluck('id_extracto')->all();
+    }
+
     protected function matchearExtracto(TesExtractosBancariosEntity $extracto): bool
     {
         $resultado = $this->calcularMejorCandidato($extracto);
