@@ -435,6 +435,16 @@ class FacturacionProcesosController extends Controller
             // (7 casos por $27,3M en Alba — ver docs/circuito-pagos/reporte-danos-opa.md).
             // Si la OPA ya tiene pagos, no se anula nada y se corta con un mensaje claro.
             $opaVigente = $opaRepository->findByOpaVigenteFactura($request->id_factura);
+
+            // R-00000697: la factura ya está anulada y no queda OPA por anular. Sin este corte se
+            // intentaba generar otro contraasiento y salía un error contable confuso.
+            if ($factura->estado == 4 && is_null($opaVigente)) {
+                DB::rollBack();
+                return response()->json([
+                    'message' => 'La factura ya se encuentra anulada'
+                ], 409);
+            }
+
             if (!is_null($opaVigente)) {
                 $motivo = trim('Anulación de la factura. ' . ($request->motivo_anulacion ?? ''));
                 $resultado = $opaRepository->findByAnularOpaDeFactura($request->id_factura, $motivo);
