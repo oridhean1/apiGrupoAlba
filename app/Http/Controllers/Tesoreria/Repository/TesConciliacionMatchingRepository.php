@@ -279,6 +279,10 @@ class TesConciliacionMatchingRepository
     /**
      * Números de 4+ dígitos (sin ceros a la izquierda) de la referencia y el concepto. 4 porque los
      * eCheq de OSV (Nación) tienen 4 dígitos: 110 de 111 en `osv_1029`.
+     *
+     * Galicia numera sus eCheq con 1 a 3 dígitos ("Echeq Galicia Nro: 104", "Echeq 48 Hs. Nro. 47").
+     * Uno tan corto sólo se toma si la línea habla de un cheque/eCheq, y únicamente el que sigue a
+     * "Nro" o la referencia cuando es sólo ese número: el "48" de "48 Hs." no es un número de eCheq.
      */
     protected function numerosDelExtracto(TesExtractosBancariosEntity $extracto): array
     {
@@ -289,7 +293,18 @@ class TesConciliacionMatchingRepository
                 $nums[] = ltrim($n, '0');
             }
         }
-        return array_values(array_filter(array_unique($nums), fn($n) => strlen($n) >= 4));
+        $nums = array_filter($nums, fn($n) => strlen($n) >= 4);
+
+        if (preg_match('/cheq/i', $extracto->concepto . ' ' . $extracto->referencia)) {
+            foreach ([$extracto->referencia, $extracto->concepto] as $texto) {
+                preg_match_all('/\bnro\b[.:\s]*0*([1-9]\d{0,2})(?!\d)/i', (string) $texto, $m);
+                $nums = array_merge($nums, $m[1]);
+            }
+            if (preg_match('/^\s*0*([1-9]\d{0,2})\s*$/', (string) $extracto->referencia, $m)) {
+                $nums[] = $m[1];
+            }
+        }
+        return array_values(array_unique($nums));
     }
 
     /** ¿Alguno de los números (de cheque/eCheq) figura en la línea? Ver numeroInstrumentoCoincide. */
@@ -298,11 +313,11 @@ class TesConciliacionMatchingRepository
         $delExtracto = $this->numerosDelExtracto($extracto);
         foreach ($numeros as $num) {
             $num = ltrim(preg_replace('/\D/', '', (string) $num), '0');
-            if (strlen($num) < 4) {
-                continue; // números muy cortos dan falsos positivos
+            if ($num === '') {
+                continue;
             }
             foreach ($delExtracto as $n) {
-                // Igual (sin ceros a la izquierda), o uno termina en el otro si el corto tiene 6+ dígitos.
+                // Igual (sin ceros a la izquierda; los cortos sólo así), o uno termina en el otro si el corto tiene 6+ dígitos.
                 $corto = min(strlen($n), strlen($num));
                 if ($n === $num || ($corto >= 6 && (str_ends_with($n, $num) || str_ends_with($num, $n)))) {
                     return true;
