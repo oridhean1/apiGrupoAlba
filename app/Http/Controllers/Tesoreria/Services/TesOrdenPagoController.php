@@ -349,7 +349,9 @@ class TesOrdenPagoController extends Controller
                 }
             }
 
-            $a = $ant->crearAnticipo(
+            // Todo o nada: si el cronograma no valida (fecha absurda o repetida), no tiene que
+            // quedar la OPA suelta, PENDIENTE y sin boleta. (2026-12-28)
+            $a = DB::transaction(fn() => $ant->crearAnticipo(
                 $request->input('id_beneficiario'),
                 $request->input('tipo_beneficiario'),
                 $request->input('monto'),
@@ -357,7 +359,7 @@ class TesOrdenPagoController extends Controller
                 // Las fechas de pago, para que nazca con boleta y ya aparezca en Pagos.
                 (array) ($request->input('cuotas') ?? []),
                 $request->input('id_razon')
-            );
+            ));
 
             return response()->json([
                 'message' => "Anticipo {$a->num_orden_pago} creado",

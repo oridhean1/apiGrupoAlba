@@ -58,6 +58,31 @@ class TesInstrumentoPagoRepository
     const DIAS_REVISION_ECHEQ = 30;
 
     /**
+     * Una fecha pactada a más de estos años de hoy (para atrás o para adelante) es un error de
+     * tipeo (caso real: 28/02/0027). El margen es amplio a propósito: Tesorería registra eCheq ya
+     * vencidos (hasta 489 días de atraso), así que "anterior a hoy" NO es un error. (2026-12-28)
+     */
+    const ANIOS_MARGEN_FECHA_PACTADA = 2;
+
+    /** Corta si la fecha de pago del cronograma es absurda. */
+    public static function validarFechaPactada($fecha): void
+    {
+        try {
+            $dia = \Carbon\Carbon::parse($fecha)->startOfDay();
+        } catch (\Throwable $e) {
+            throw new \Exception("La fecha de pago \"{$fecha}\" no es válida.");
+        }
+
+        $hoy = \Carbon\Carbon::now('America/Argentina/Buenos_Aires')->toDateString();
+        $desde = \Carbon\Carbon::parse($hoy)->subYears(self::ANIOS_MARGEN_FECHA_PACTADA);
+        $hasta = \Carbon\Carbon::parse($hoy)->addYears(self::ANIOS_MARGEN_FECHA_PACTADA);
+
+        if ($dia->toDateString() < $desde->toDateString() || $dia->toDateString() > $hasta->toDateString()) {
+            throw new \Exception('La fecha de pago ' . $dia->format('d/m/Y') . ' no es válida: revisá el año.');
+        }
+    }
+
+    /**
      * `tb_tes_formas_pago`: 7 = eCheq. Verificado en las DOS bases el 2026-09-03 — los catálogos
      * de formas de pago y de estado de instrumento coinciden id por id entre Alba y OSV.
      */
@@ -1691,7 +1716,12 @@ class TesInstrumentoPagoRepository
         $hasta = $extra['hasta'] ?? null;
         $tipo = in_array($extra['tipo'] ?? null, ['PRESTADOR', 'PROVEEDOR'], true) ? $extra['tipo'] : null;
         $hoy = \Carbon\Carbon::now('America/Argentina/Buenos_Aires')->toDateString();
-
+        // Mismo criterio que validarFechaPactada(), para marcar las que ya estaban cargadas.
+        $fechaInvalida = sprintf(
+            "(tb_tes_pago_parcial.fecha_emision_echeq < '%s' OR tb_tes_pago_parcial.fecha_emision_echeq > '%s')",
+            \Carbon\Carbon::parse($hoy)->subYears(self::ANIOS_MARGEN_FECHA_PACTADA)->toDateString(),
+            \Carbon\Carbon::parse($hoy)->addYears(self::ANIOS_MARGEN_FECHA_PACTADA)->toDateString()
+        );
 
         return TesPagosParciales::query()
             ->select([
@@ -1735,6 +1765,7 @@ class TesInstrumentoPagoRepository
                 DB::raw("DATEDIFF(" . DB::getPdo()->quote($hoy) . ", tb_tes_pago_parcial.fecha_emision_echeq) AS dias_transcurridos"),
                 DB::raw("CASE WHEN tb_tes_pago_parcial.id_estado_instrumento = " . self::EMITIDO . "
                     AND DATEDIFF(" . DB::getPdo()->quote($hoy) . ", tb_tes_pago_parcial.fecha_emision_echeq) > " . self::DIAS_REVISION_ECHEQ . " THEN 1 ELSE 0 END AS requiere_revision"),
+                DB::raw("CASE WHEN {$fechaInvalida} THEN 1 ELSE 0 END AS fecha_pactada_invalida"),
                 // ¿Hay una línea del extracto que lo sugiere, pendiente de confirmar en el visor?
                 DB::raw("(SELECT MAX(m.id_extracto_bancario) FROM tb_tes_conciliacion_matcheo m
                     WHERE m.id_pago_parcial = tb_tes_pago_parcial.id_pago_parcial AND m.estado = 0) AS id_extracto_sugerido"),
@@ -1768,7 +1799,9 @@ class TesInstrumentoPagoRepository
                 ->orWhere('tb_tes_pago_parcial.num_cheque', 'LIKE', "%{$numeroEcheq}%")))
             ->when($estado === 'por_acreditar', fn($q) => $q->where('tb_tes_pago_parcial.id_estado_instrumento', self::EMITIDO))
             ->when($estado === 'revision', fn($q) => $q->where('tb_tes_pago_parcial.id_estado_instrumento', self::EMITIDO)
-                ->whereRaw('DATEDIFF(?, tb_tes_pago_parcial.fecha_emision_echeq) > ?', [$hoy, self::DIAS_REVISION_ECHEQ]))
+                ->where(fn($w) => $w
+                    ->whereRaw('DATEDIFF(?, tb_tes_pago_parcial.fecha_emision_echeq) > ?', [$hoy, self::DIAS_REVISION_ECHEQ])
+                    ->orWhereRaw($fechaInvalida)))
             ->when($estado === 'acreditado', fn($q) => $q->where('tb_tes_pago_parcial.id_estado_instrumento', self::ACREDITADO))
             ->when($estado === 'sin_numero', fn($q) => $q->where('tb_tes_pago_parcial.id_estado_instrumento', self::EMITIDO)
                 ->where(fn($w) => $w->where('tb_tes_pago_parcial.numero_provisorio', 1)
