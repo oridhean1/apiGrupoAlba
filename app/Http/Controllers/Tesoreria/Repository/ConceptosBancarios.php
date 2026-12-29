@@ -47,19 +47,40 @@ final class ConceptosBancarios
             'patron' => '/^(?=.*(IIBB|ING\.?\s*BRUTOS|\bARBA\b))(?=.*(\bARBA\b|BUENOS\s*AIRES|\bBS\.?\s*AS\b|\bPBA\b|PROV(INCIA)?\.?\s*(DE\s*)?B(S|UENOS)\b))/i'],
     ];
 
-    /** Catálogo vigente: CATALOGO, con RET_IIBB separado por jurisdicción si el flag está prendido. */
+    /**
+     * Con config('tesoreria.conceptos_sircreb_fci_abiertos') (R-00000758, sólo Alba) SIRCREB se abre
+     * por jurisdicción y FCI por banco, cada uno con su cuenta contable. Reemplazan al concepto único,
+     * en su mismo lugar. Si el extracto no nombra la jurisdicción o el banco, no se sugiere nada: lo
+     * elige el usuario.
+     */
+    public const SIRCREB_JURISDICCION = [
+        'SIRCREB_CABA' => ['descripcion' => 'SIRCREB CABA',         'tipo' => 'BCO_SIRCREB_CABA', 'sentido' => 'AMBOS',
+            'patron' => '/^(?=.*SIRCREB)(?=.*(\bAGIP\b|\bCABA\b|C\.\s*A\.\s*B\.\s*A|CIUDAD|CAP(ITAL)?\.?\s*FED))/i'],
+        'SIRCREB_BA'   => ['descripcion' => 'SIRCREB Buenos Aires', 'tipo' => 'BCO_SIRCREB_BA',   'sentido' => 'AMBOS',
+            'patron' => '/^(?=.*SIRCREB)(?=.*(\bARBA\b|BUENOS\s*AIRES|\bBS\.?\s*AS\b|\bPBA\b|PROV(INCIA)?\.?\s*(DE\s*)?B(S|UENOS)\b))/i'],
+    ];
+
+    public const FCI_BANCO = [
+        'FCI_GALICIA' => ['descripcion' => 'FCI Banco Galicia', 'tipo' => 'BCO_FCI_GALICIA', 'sentido' => 'AMBOS', 'patron' => '/^(?=.*(\bFCI\b|SUSC|RESC))(?=.*\bGALICIA\b)/i'],
+        'FCI_ICBC'    => ['descripcion' => 'FCI Banco ICBC',    'tipo' => 'BCO_FCI_ICBC',    'sentido' => 'AMBOS', 'patron' => '/^(?=.*(\bFCI\b|SUSC|RESC))(?=.*\bICBC\b)/i'],
+        'FCI_BBVA'    => ['descripcion' => 'FCI Banco BBVA',    'tipo' => 'BCO_FCI_BBVA',    'sentido' => 'AMBOS', 'patron' => '/^(?=.*(\bFCI\b|SUSC|RESC))(?=.*\bBBVA\b)/i'],
+    ];
+
+    /** Catálogo vigente: CATALOGO, con los conceptos que cada flag prendido abre en varios. */
     public static function catalogo(): array
     {
-        if (!config('tesoreria.retencion_iibb_jurisdiccion')) {
-            return self::CATALOGO;
+        $aperturas = [];
+        if (config('tesoreria.retencion_iibb_jurisdiccion')) {
+            $aperturas['RET_IIBB'] = self::RET_IIBB_JURISDICCION;
         }
+        if (config('tesoreria.conceptos_sircreb_fci_abiertos')) {
+            $aperturas['SIRCREB'] = self::SIRCREB_JURISDICCION;
+            $aperturas['FCI'] = self::FCI_BANCO;
+        }
+
         $catalogo = [];
         foreach (self::CATALOGO as $codigo => $c) {
-            if ($codigo === 'RET_IIBB') {
-                $catalogo += self::RET_IIBB_JURISDICCION;
-                continue;
-            }
-            $catalogo[$codigo] = $c;
+            $catalogo += $aperturas[$codigo] ?? [$codigo => $c];
         }
         return $catalogo;
     }

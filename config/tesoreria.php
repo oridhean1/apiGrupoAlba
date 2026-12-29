@@ -21,4 +21,18 @@ return [
         !str_contains(strtolower((string) env('DB_DATABASE', '')), 'osv')
     ),
 
+    /*
+    |--------------------------------------------------------------------------
+    | Conceptos SIRCREB y FCI abiertos (R-00000758)
+    |--------------------------------------------------------------------------
+    |
+    | Sólo Alba. Prendido, SIRCREB se abre en CABA y Buenos Aires, y el Fondo común de inversión en
+    | Banco Galicia, ICBC y BBVA, cada uno con su cuenta contable. Se decide por la base, igual que el
+    | de arriba: apagado en OSV. TES_CONCEPTOS_SIRCREB_FCI_ABIERTOS=true/false lo fuerza.
+    */
+    'conceptos_sircreb_fci_abiertos' => (bool) env(
+        'TES_CONCEPTOS_SIRCREB_FCI_ABIERTOS',
+        !str_contains(strtolower((string) env('DB_DATABASE', '')), 'osv')
+    ),
+
 ];
