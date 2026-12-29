@@ -223,12 +223,14 @@ class TesExtractosBacariosController extends Controller
     {
         // Reintento: el matching corría sólo al importar, así que un eCheq emitido (o con su número
         // cargado) después de la carga no se sugería hasta acreditarlo a mano (minuta 23/12, punto 2).
-        // Se re-corre sobre las líneas SIN candidato de la razón: las SUGERIDO no se tocan. Es una
+        // Se re-corre sobre las líneas SIN candidato de la razón y las SUGERIDO cuyo candidato ya se
+        // usó en otra línea (28/12); el resto de las SUGERIDO no se toca. Es una
         // sugerencia —la confirmación sigue siendo manual—, así que si falla se loguea y se lista igual.
         if ($request->id_razon) {
             try {
                 $ids = TesExtractosBancariosEntity::where('id_razon', $request->id_razon)
                     ->where('estado_conciliacion', 'PENDIENTE')->pluck('id_extracto')->all();
+                $ids = array_merge($ids, $matching->idsSugerenciasVencidas($request->id_razon));
                 if ($ids) {
                     DB::transaction(fn() => $matching->ejecutarMatching($ids));
                 }
