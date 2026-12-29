@@ -1129,7 +1129,8 @@ class AsientoContableRepository
     }
 
     /**
-     * Contraasiento **PARCIAL**: revierte UNA sola línea de un asiento, no el asiento entero.
+     * Contraasiento de UNA sola línea de un asiento, no del asiento entero. La leyenda dice
+     * "PARCIAL" sólo cuando esa línea no cubre todo el importe del asiento.
      *
      * ⚠️ Existe porque `AsientosPagoHistorialRepository::generarContraasiento()` revierte **todas**
      * las líneas y además anula el asiento original. Eso está bien para anular un pago completo,
@@ -1179,15 +1180,42 @@ class AsientoContableRepository
             throw new Exception('El asiento original no tiene una línea del lado opuesto para contrapartida.');
         }
 
+        // El período es el de la FECHA del contraasiento (hoy), no el del asiento original: un eCheq
+        // emitido en diciembre y rechazado en enero se revierte en enero. Sin razón social o sin
+        // período abierto, corta.
+        $razonAsiento = $idRazon ?? $original->id_razon;
+        if (empty($razonAsiento)) {
+            throw new Exception(
+                "El asiento {$original->numero} no tiene razón social, así que no se sabe en qué "
+                    . 'contabilidad revertirlo.'
+            );
+        }
+
+        $fechaContra = $this->fechaActual->toDateString();
+        $periodo = (new PeriodosContablesRepository())->findByPeriodoContableEnFecha($fechaContra, $razonAsiento);
+        if (is_null($periodo)) {
+            throw new Exception(
+                'No hay un período contable activo para el ' . $this->fechaActual->format('d/m/Y')
+                    . ' en esta razón social, así que no se puede generar el contraasiento. '
+                    . 'Creá o activá ese período en Contabilidad.'
+            );
+        }
+
+        // "PARCIAL" sólo si el asiento tiene otros medios de pago además de esta línea. Con un único
+        // medio se revierte el importe completo y el texto confundía a Contaduría (R-00000722).
+        $totalDelLado = (float) DetalleAsientosContablesEntity::where('id_asiento_contable', $original->id_asiento_contable)
+            ->sum($eraHaber ? 'monto_haber' : 'monto_debe');
+        $titulo = abs($totalDelLado - $monto) < 0.01 ? 'CONTRAASIENTO' : 'CONTRAASIENTO PARCIAL';
+
         $contra = $this->findByCrearAsiento(
             $original->id_tipo_asiento,
             'CONTRAASIENTO_INSTRUMENTO',
-            'CONTRAASIENTO PARCIAL - ' . $original->asiento_leyenda . ' - ' . $motivo,
+            $titulo . ' - ' . $original->asiento_leyenda . ' - ' . $motivo,
             $this->obtenerSiguienteNumeroAsiento(),
-            $original->id_periodo_contable,
+            $periodo->id_periodo_contable,
             $original->numero,
             'ACTIVO',
-            $idRazon ?? $original->id_razon
+            $razonAsiento
         );
 
         // La línea original, al revés.
@@ -1196,7 +1224,7 @@ class AsientoContableRepository
             'id_cuenta_bancaria_cuenta_contable' => $linea->id_cuenta_bancaria_cuenta_contable,
             'monto_debe'                         => $eraHaber ? $monto : 0,
             'monto_haber'                        => $eraHaber ? 0 : $monto,
-            'observaciones'                      => 'CONTRAASIENTO PARCIAL - ' . $linea->observaciones,
+            'observaciones'                      => $titulo . ' - ' . $linea->observaciones,
             'id_detalle_plan'                    => $linea->id_detalle_plan,
         ]);
 
@@ -1211,8 +1239,8 @@ class AsientoContableRepository
             'monto_debe'                         => $eraHaber ? 0 : $monto,
             'monto_haber'                        => $eraHaber ? $monto : 0,
             'observaciones'                      => $eraHaber
-                ? 'CONTRAASIENTO PARCIAL - vuelve a quedar pendiente de pago'
-                : 'CONTRAASIENTO PARCIAL - reversa de la salida de fondos',
+                ? $titulo . ' - vuelve a quedar pendiente de pago'
+                : $titulo . ' - reversa de la salida de fondos',
             'id_detalle_plan'                    => $contrapartida->id_detalle_plan,
         ]);
 
