@@ -121,6 +121,27 @@ class TesIngComprobantesController extends Controller
         }
     }
 
+    /**
+     * R-00000770: quita la factura a la que corresponde una ND o, con `id_comprobante`, la cambia por
+     * esa. No mueve saldos.
+     */
+    public function postCorregirFacturaNd($idNd, $idFactura, Request $request, TesIngComprobanteRepository $repo)
+    {
+        $request->validate(['id_comprobante' => 'nullable|integer']);
+
+        try {
+            $repo->corregirFacturaNotaDebito($idNd, $idFactura, $request->input('id_comprobante'));
+            return response()->json(['message' => $request->input('id_comprobante')
+                ? 'Nota de débito reasignada.'
+                : 'Se quitó la factura asociada a la nota de débito.']);
+        } catch (QueryException $e) {
+            Log::error('Error corregir factura de ND: ' . $e->getMessage());
+            return response()->json(['message' => 'Error al corregir la factura de la nota de débito'], 500);
+        } catch (\Exception $e) {
+            return response()->json(['message' => $e->getMessage()], 409);
+        }
+    }
+
     private function asociaciones(Request $request): array
     {
         $a = $request->input('asociaciones', []);

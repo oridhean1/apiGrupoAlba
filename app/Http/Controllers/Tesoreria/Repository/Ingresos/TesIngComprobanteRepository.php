@@ -355,6 +355,55 @@ class TesIngComprobanteRepository
         });
     }
 
+    /**
+     * Corrige a qué factura corresponde una ND (R-00000770). Sin $idFacturaNueva quita la asociación;
+     * con ella la pasa a esa factura (mismo cliente, razón y letra, con saldo) por el mismo monto.
+     *
+     * Es informativo (R-00000762): no cambia el saldo de la ND ni el de las facturas, ni lleva asiento.
+     * Las ND importadas antes de R-00000762 no tienen filas en tb_tes_ing_nd_factura: su única factura
+     * está en `id_comprobante_asociado`.
+     */
+    public function corregirFacturaNotaDebito($idNd, $idFactura, $idFacturaNueva = null): void
+    {
+        DB::transaction(function () use ($idNd, $idFactura, $idFacturaNueva) {
+            $nd = $this->comprobanteBloqueado($idNd, ['ND'], 'Nota de débito');
+            $filas = TesIngNotaDebitoFacturaEntity::where('id_comprobante_nd', $nd->id_comprobante)
+                ->orderBy('id_nd_factura')->lockForUpdate()->get();
+            $fila = $filas->firstWhere('id_comprobante', $idFactura);
+            if (!$fila && !($filas->isEmpty() && $nd->id_comprobante_asociado == $idFactura)) {
+                throw new Exception('La nota de débito ya no está asociada a esa factura. Actualizá la pantalla.');
+            }
+
+            if ($idFacturaNueva) {
+                if ($idFacturaNueva == $idFactura || $filas->contains('id_comprobante', $idFacturaNueva)) {
+                    throw new Exception('La nota de débito ya está asociada a esa factura.');
+                }
+                $nueva = $this->comprobanteBloqueado($idFacturaNueva, ['FC'], 'Factura');
+                if ($nueva->id_razon != $nd->id_razon || $nueva->id_cliente != $nd->id_cliente) {
+                    throw new Exception('La factura tiene que ser de la misma razón social y del mismo cliente que la nota de débito.');
+                }
+                if ($this->letra($nueva) !== $this->letra($nd)) {
+                    throw new Exception('La factura tiene que ser de la misma letra que la nota de débito.');
+                }
+                if ((float) $nueva->saldo <= 0) {
+                    throw new Exception("La factura {$nueva->punto_venta}-{$nueva->numero} no tiene saldo.");
+                }
+            }
+
+            if ($fila && $idFacturaNueva) {
+                $fila->id_comprobante = $idFacturaNueva;
+                $fila->save();
+            } elseif ($fila) {
+                $fila->delete();
+                $filas = $filas->where('id_nd_factura', '!=', $fila->id_nd_factura);
+            }
+
+            // La factura asociada de la ND es la primera de sus filas; sin filas, la nueva o ninguna.
+            $nd->id_comprobante_asociado = $filas->isNotEmpty() ? $filas->first()->id_comprobante : $idFacturaNueva;
+            $nd->save();
+        });
+    }
+
     private function anularImputacion(TesIngImputacionEntity $i): void
     {
         $i->anulado = 1;

@@ -88,7 +88,7 @@ class TesIngOrdenCobranzaRepository
             ->get(['c.id_comprobante', 't.descripcion as tipo', 't.clase', 't.letra', 'c.punto_venta', 'c.numero', 'c.fecha_emision',
                 'c.periodo_desde', 'c.periodo_hasta', 'c.importe_total', 'c.saldo']);
 
-        return $this->conNotasCredito($facturas, 'id_comprobante');
+        return $this->conFacturasNd($this->conNotasCredito($facturas, 'id_comprobante'));
     }
 
     /**
@@ -113,6 +113,28 @@ class TesIngOrdenCobranzaRepository
 
         return $filas->map(function ($f) use ($ncs, $campoFactura) {
             $f->notas_credito = $ncs->get($f->{$campoFactura}, collect())->values();
+            return $f;
+        });
+    }
+
+    /**
+     * Agrega a cada ND `facturas_nd`: las facturas a las que corresponde (R-00000770). Informativo.
+     * Las ND anteriores a R-00000762 sólo tienen `id_comprobante_asociado`: salen sin importe.
+     */
+    private function conFacturasNd($filas)
+    {
+        $ids = $filas->where('clase', 'ND')->pluck('id_comprobante')->all();
+        $fcs = empty($ids) ? collect() : DB::table('tb_tes_ing_comprobante as nd')
+            ->leftJoin('tb_tes_ing_nd_factura as i', 'i.id_comprobante_nd', '=', 'nd.id_comprobante')
+            ->join('tb_tes_ing_comprobante as f', 'f.id_comprobante', '=', DB::raw('COALESCE(i.id_comprobante, nd.id_comprobante_asociado)'))
+            ->join('tb_tes_ing_tipo_comprobante as t', 't.id_tipo_comprobante', '=', 'f.id_tipo_comprobante')
+            ->whereIn('nd.id_comprobante', $ids)
+            ->orderBy('i.id_nd_factura')
+            ->get(['nd.id_comprobante as id_nd', 'f.id_comprobante', 't.descripcion as tipo', 'f.punto_venta', 'f.numero', 'f.fecha_emision', 'i.importe'])
+            ->groupBy('id_nd');
+
+        return $filas->map(function ($f) use ($fcs) {
+            $f->facturas_nd = $fcs->get($f->id_comprobante, collect())->values();
             return $f;
         });
     }
